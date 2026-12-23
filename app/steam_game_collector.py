@@ -61,6 +61,7 @@ CACHE_PATH = DATA / "katalogus_cache.json"
 GAMES_CACHE = DATA / "jatekok_cache.json"
 MAX_TRIES = 5
 KEY_URL = "https://steamcommunity.com/dev/apikey"
+SUPPORT_URL = "https://ko-fi.com/climatic285"
 
 OWNED, MISSING, UNKNOWN = "Megvan", "Nincs meg", "Nem ellenőrizhető"
 # Kiegészítő védelem: a kereső category1=998 (Játékok) szűrője mellett
@@ -864,7 +865,11 @@ class App(tk.Tk):
         heading("info")
         ttk.Label(settings, text=f"Steam Game Collector\n{self.t('version')}: {VERSION}\n"
                   f"{self.t('developer')}: {DEVELOPER}\n{self.t('desc')}").pack(anchor="w")
-        ttk.Button(settings, text=self.t("readme"), command=self.open_readme).pack(anchor="w", pady=8)
+        info_actions = ttk.Frame(settings)
+        info_actions.pack(anchor="w", pady=8)
+        ttk.Button(info_actions, text=self.t("readme"), command=self.open_readme).pack(side="left")
+        ttk.Button(info_actions, text="Support", command=lambda: webbrowser.open(SUPPORT_URL)).pack(
+            side="left", padx=(8, 0))
         book.select(book.tabs()[tab])
         self.refresh()
         self.show_status()

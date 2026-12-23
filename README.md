@@ -14,6 +14,10 @@
   <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.zip">Python-változat (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.0">Kiadási megjegyzések és ellenőrzőösszegek</a>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/climatic285" title="Ko-fi · Climatic285"><img src="docs/support.svg" alt="Support" width="124" height="36"></a>
+</p>
+
 ## Első indítás
 
 1. Indítsd el a [SteamGameCollector-v4.2.0.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.exe) fájlt. Nincs szükség telepítésre.

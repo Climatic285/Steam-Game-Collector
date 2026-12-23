@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="36" viewBox="0 0 124 36" role="img" aria-labelledby="title">
+  <title id="title">Support</title>
+  <rect x=".5" y=".5" width="123" height="35" rx="17.5" fill="#10223e" stroke="#52cfd7"/>
+  <path fill="#ff7986" d="M25 26.4 17.3 19C12 13.4 19.2 6.7 25 12.5 30.8 6.7 38 13.4 32.7 19Z"/>
+  <text x="74" y="23.3" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="600">Support</text>
+</svg>

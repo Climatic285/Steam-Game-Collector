@@ -14,6 +14,10 @@
   <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.zip">Python version (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.0">Release notes and checksums</a>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/climatic285" title="Ko-fi · Climatic285"><img src="support.svg" alt="Support" width="124" height="36"></a>
+</p>
+
 ## Get started
 
 1. Run [SteamGameCollector-v4.2.0.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.exe). No installation is required.
