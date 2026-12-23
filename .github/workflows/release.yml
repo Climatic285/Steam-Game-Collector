@@ -2,9 +2,6 @@ name: Windows release
 on:
   push:
     tags: ["v*"]
-    # Rebuild the existing tag using the corrected workflow, preserving the tagged source.
-    branches: [main]
-    paths: [".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -15,11 +12,10 @@ jobs:
     timeout-minutes: 15
     env:
       PYTHONUTF8: "1"
-      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v4.2.0' }}
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
