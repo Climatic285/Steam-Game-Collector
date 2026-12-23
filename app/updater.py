@@ -1,11 +1,11 @@
 """GitHub Releases: frissítéskeresés, letöltés, Changelog fül, frissítési ablak."""
 import hashlib, json, re, shutil, subprocess, sys, tempfile, threading, tkinter as tk, webbrowser
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 import requests
 from version import VERSION
 
-from paths import APP, DATA, ROOT
+from paths import APP, DATA, FROZEN, ROOT
 CACHE = DATA / "releases_cache.json"
 
 
@@ -20,11 +20,11 @@ def stable(releases):
 
 
 def notes(release, lang):
-    """A leírás <!--hu--> / <!--en--> jelű része; jelölés nélkül az egész."""
+    """A leírás kiválasztott nyelvű része, jelölés nélkül az egész."""
     body = release.get("body") or ""
-    parts = dict(re.findall(r"<!--(hu|en)-->(.*?)(?=<!--(?:hu|en)-->|\Z)", body, re.S))
+    parts = dict(re.findall(r"<!--(hu|en|ru)-->(.*?)(?=<!--(?:hu|en|ru)-->|\Z)", body, re.S))
     text = parts.get(lang) or parts.get("en") or body
-    return re.sub(r"(?m)^#+\s*", "", text).strip() or "-"
+    return re.sub(r"(?m)^#+\s*", "", text).replace("**", "").replace("`", "").strip() or "-"
 
 
 class Updater:
@@ -79,10 +79,11 @@ class Updater:
 
     def asset(self):
         assets = {a["name"]: a for a in self.latest.get("assets", [])}
-        name = f"SteamGameCollector-{self.latest['tag_name']}.zip"
+        suffix = ".exe" if FROZEN else ".zip"
+        name = f"SteamGameCollector-{self.latest['tag_name']}{suffix}"
         return assets.get(name), assets.get(name + ".sha256")
 
-    def download(self):
+    def download(self, folder=None):
         """Letölt és ellenőriz; a kész fájl útvonalát adja, hibánál kivételt."""
         package, checksum = self.asset()
         if not package or not checksum:
@@ -90,7 +91,7 @@ class Updater:
         r = requests.get(checksum["browser_download_url"], timeout=30)
         r.raise_for_status()
         expected = (r.text.split() or [""])[0].lower()
-        target = Path(tempfile.mkdtemp(prefix="sgc_")) / package["name"]
+        target = (folder or Path(tempfile.mkdtemp(prefix="sgc_"))) / package["name"]
         digest, done = hashlib.sha256(), 0
         with requests.get(package["browser_download_url"], stream=True, timeout=30) as r:
             r.raise_for_status()
@@ -123,9 +124,15 @@ class Updater:
         percent.pack()
         result = {}
 
-        def work():
+        def work(destination):
             try:
-                result["path"] = self.download()
+                if destination:
+                    # A futó EXE-t a Windows zárolja. Az új változatot külön mentjük.
+                    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+                        self.download(Path(tmp)).replace(destination)
+                    result["path"] = destination
+                else:
+                    result["path"] = self.download()
             except ValueError as exc:
                 result["error"] = str(exc)
             except (requests.RequestException, OSError, KeyError):
@@ -140,6 +147,10 @@ class Updater:
                 now.configure(state="normal")
                 messagebox.showerror(t("error"), t(result.pop("error")), parent=win)
             elif "path" in result:
+                if FROZEN:
+                    messagebox.showinfo(t("updates"), f"{t('up_saved')}\n{result['path']}", parent=win)
+                    win.destroy()
+                    return
                 helper = result["path"].parent / "apply_update.py"
                 shutil.copy2(APP / "apply_update.py", helper)
                 subprocess.Popen([sys.executable, str(helper), str(result["path"]), str(ROOT)])
@@ -148,11 +159,23 @@ class Updater:
                 app.after(200, poll)
 
         def start():
+            destination = None
+            if FROZEN:
+                if not package or not self.asset()[1]:
+                    return messagebox.showerror(t("error"), t("up_noasset"), parent=win)
+                name = filedialog.asksaveasfilename(
+                    parent=win, initialfile=package["name"], defaultextension=".exe",
+                    filetypes=[("Windows", "*.exe")])
+                if not name:
+                    return
+                destination = Path(name)
+                if destination.resolve() == Path(sys.executable).resolve() or destination.suffix.lower() != ".exe":
+                    return messagebox.showerror(t("error"), t("up_choose_exe"), parent=win)
             now.configure(state="disabled")
             self.progress = 0
-            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=work, args=(destination,), daemon=True).start()
             poll()
-        now = ttk.Button(win, text=t("up_install"), command=start)
+        now = ttk.Button(win, text=t("up_save_exe" if FROZEN else "up_install"), command=start)
         now.pack(side="right", padx=10, pady=8)
         ttk.Button(win, text=t("up_later"), command=win.destroy).pack(side="right", pady=8)
 

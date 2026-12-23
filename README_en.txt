@@ -1,13 +1,17 @@
-﻿Steam Game Collector 4.1
+Steam Game Collector 4.2.0
 
-Start: run start.bat (Python 3.10+ required).
-Enter your profile and API key, then click Search. The key is never saved to disk.
+QUICK START
+1. On Windows x64, run SteamGameCollector-v4.2.0.exe.
+   For the ZIP version, install Python 3.10 or newer, extract the ZIP and run start.bat.
+2. You can search for games without a key.
+3. To mark games you own, enter your profile and Steam API key, then click Search.
+   The app does not save your API key.
 
 Colours: green = free, yellow = paid, purple = DLC.
 Prices refresh hourly while the program runs.
 Only discounted paid games and DLC are listed (about 1000 per search).
 Free DLC is also limited to about 1000.
-New language: copy lang/en.json (e.g. to lang/xx.json) and translate it.
+New language: copy app/lang/en.json (e.g. to app/lang/xx.json) and translate it.
 
 INVENTORY TAB
 Set your profile on the Games tab (no API key needed); the inventory must be public.
@@ -22,17 +26,18 @@ The game list and inventory load automatically. Data is cached locally (not the 
 refreshed in the background. To re-check your library, run Search with your key.
 
 SEASONAL SALES AND LANGUAGES
-During an active sale a separate tab lists the fetched deals. Dates are stored in sales.py.
+During an active sale a separate tab lists the fetched deals. Dates are stored in app/sales.py.
 Languages: Hungarian, English, German, French, Spanish, Italian, Polish, Russian, Simplified and
 Traditional Chinese, Japanese, Portuguese, Brazilian Portuguese, Turkish, Korean, Dutch, Czech,
-Slovak, Ukrainian. Update and changelog texts are only in Hungarian and English.
+Slovak, Ukrainian. Release notes are available in Hungarian, English and Russian.
 
 DLC
 The base game name appears gradually next to each DLC (↳). Filtering by name or by DLC
 groups a game with its DLC.
 
 UPDATES VIA GITHUB
-1. update_config.json: set owner and repo (public repository).
-2. New release: edit version.py and release_notes.md, commit, then
-   git tag v4.1.0 && git push origin v4.1.0  (GitHub Actions builds the release).
-Settings, caches, update_config.json and README_hu.txt are preserved.
+You can check for updates manually in Settings.
+The EXE verifies the download. Save it under a new name, close the current app
+and run the new file. Your settings are preserved.
+The EXE stores its cache in %LOCALAPPDATA%\SteamGameCollector\data.
+The Python version updates from the ZIP and uses the data folder next to start.bat.

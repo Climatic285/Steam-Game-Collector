@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Steam Game Collector 2.0 - az ingyenes Steam-játékok összevetése a saját könyvtáraddal."""
+"""Steam Game Collector - az ingyenes Steam-játékok összevetése a saját könyvtáraddal."""
 from __future__ import annotations
 
 import csv
@@ -32,7 +32,7 @@ except ImportError:
 
 SEARCH_URL = "https://store.steampowered.com/search/results/"
 API_URL = "https://api.steampowered.com"
-from paths import APP as BASE_DIR, DATA, ROOT
+from paths import APP as BASE_DIR, DATA, FROZEN, ROOT
 
 
 def desktop_dir() -> Path:
@@ -46,7 +46,7 @@ def desktop_dir() -> Path:
                 folder = Path(os.path.expandvars(winreg.QueryValueEx(reg, "Desktop")[0]))
         except OSError:
             pass
-    return folder if folder.is_dir() else ROOT
+    return folder if folder.is_dir() else (Path.home() if FROZEN else ROOT)
 
 
 EXCEL_PATH = desktop_dir() / "Steam_jatekgyujtemeny.xlsx"
@@ -534,8 +534,12 @@ class App(tk.Tk):
                ("status", 100), ("release", 100))
     FILTERS = ("all", "free", "paid", "dlc", "owned", "missing")
 
-    def __init__(self):
+    def __init__(self, *, offline_test=False):
         super().__init__()
+        if offline_test:
+            self.withdraw()
+        if FROZEN:
+            self.iconbitmap(default=str(BASE_DIR / "collector.ico"))
         self.title(f"Steam Game Collector {VERSION}")
         self.geometry("980x640")
         self.events = queue.Queue()
@@ -548,7 +552,7 @@ class App(tk.Tk):
         self.sort = None
         self.search.trace_add("write", lambda *_: self.refresh())
         self.updater = Updater(self)
-        self.inventory = Inventory()
+        self.inventory = Inventory(offline_test=offline_test)
         if not self.profile.get():
             self.profile.set(self.inventory.profile)
         self.inv_game = tk.StringVar(value=next(
@@ -568,6 +572,8 @@ class App(tk.Tk):
             self.parents = {}
         self.inventory.paused = lambda: self.busy
         self.dlc_checked, self.bars, self.pbox = set(), {}, None
+        if offline_test:
+            return
         self.startup()
         self.after(300, self.show_progress)
         threading.Thread(target=self.dlc_loop, daemon=True).start()
@@ -670,7 +676,8 @@ class App(tk.Tk):
         return f"{g.name}  ↳ {base[1]}" if base else g.name
 
     def lang_code(self):
-        return "hu" if LANGS.get(self.cfg.get("language") or system_language()) is LANGS.get("hu") else "en"
+        code = self.cfg.get("language") or system_language()
+        return code if code in ("hu", "en", "ru") else "en"
 
     def update_watch(self):
         u = self.updater

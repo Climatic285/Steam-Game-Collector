@@ -53,7 +53,7 @@ def parse_items(pages):
 
 class Inventory:
     """Az adatok; túléli az ablak újraépítését (nyelv- és témaváltás)."""
-    def __init__(self):
+    def __init__(self, *, offline_test=False):
         self.session = requests.Session()
         self.items, self.icons, self.prices = {}, {}, {}   # prices: (appid, név) -> (ár, idő)
         self.appid, self.context, self.steamid, self.profile = 730, 2, "", ""
@@ -66,6 +66,8 @@ class Inventory:
         self.restore()
         if self.items:
             self.all.setdefault(self.appid, self.items)
+        if offline_test:
+            return
         threading.Thread(target=self.bulk_loop, daemon=True).start()
         threading.Thread(target=self.price_loop, daemon=True).start()
 
