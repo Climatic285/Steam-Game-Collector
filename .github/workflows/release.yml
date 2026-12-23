@@ -1,0 +1,12 @@
+name: release
+on: {push: {tags: ["v*"]}}
+permissions: {contents: write}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: test "$GITHUB_REF_NAME" = "v$(PYTHONPATH=app python3 -c 'from version import VERSION; print(VERSION)')"
+      - run: python3 tools/build_release.py
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file tools/release_notes.md
+        env: {GH_TOKEN: "${{ github.token }}"}
