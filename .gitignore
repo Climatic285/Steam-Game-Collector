@@ -1,0 +1,8 @@
+.venv/
+data/
+dist/
+_backup/
+__pycache__/
+*_cache.json
+*.xlsx
+*.csv
