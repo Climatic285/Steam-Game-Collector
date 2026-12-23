@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Steam Game Collector</title>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="#10223e"/>
+  <g stroke="#10223e" stroke-width="13">
+    <rect x="88" y="72" width="336" height="266" rx="52" fill="#2cb4de"/>
+    <rect x="70" y="108" width="372" height="266" rx="52" fill="#6ce3df"/>
+    <rect x="52" y="144" width="408" height="266" rx="52" fill="#f2faff"/>
+  </g>
+  <rect x="124" y="223" width="264" height="109" rx="50" fill="#10223e"/>
+  <g fill="#6ce3df">
+    <rect x="161" y="266" width="68" height="22" rx="5"/>
+    <rect x="184" y="243" width="22" height="68" rx="5"/>
+    <circle cx="302" cy="292" r="14"/>
+    <circle cx="337" cy="262" r="14"/>
+  </g>
+</svg>
