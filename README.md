@@ -1,33 +1,35 @@
-<p align="center"><strong>Magyar</strong> &nbsp;·&nbsp; <a href="docs/README.en.md">English</a> &nbsp;·&nbsp; <a href="docs/README.ru.md">Русский</a></p>
+<p align="center"><a href="#magyar"><strong>Magyar</strong></a> &nbsp;·&nbsp; <a href="#english"><strong>English</strong></a> &nbsp;·&nbsp; <a href="#русский"><strong>Русский</strong></a></p>
 
 <p align="center"><img src="docs/collector.svg" width="72" alt=""></p>
-<h1 align="center">Steam Game Collector</h1>
-
-<p align="center">Keress ingyenes Steam-játékokat és DLC-ket, nézd meg az akciókat, és becsüld meg a raktárad értékét.</p>
+<h1 align="center">Steam Game Collector v4.2.1</h1>
 
 <p align="center">
-  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.exe"><strong>↓ Letöltés Windowsra (.exe)</strong></a><br>
-  <sub>v4.2.0 &nbsp;·&nbsp; Windows x64 &nbsp;·&nbsp; 24,8 MB &nbsp;·&nbsp; Külön Python-telepítés nélkül</sub>
-</p>
-
-<p align="center">
-  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.zip">Python-változat (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.0">Kiadási megjegyzések és ellenőrzőösszegek</a>
+  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.exe"><strong>↓ Windows x64 (.exe)</strong></a>
+  &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.zip">Python 3.10+ (.zip)</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.1">Release notes &amp; SHA-256</a>
 </p>
 
 <p align="center">
   <a href="https://ko-fi.com/climatic285" title="Ko-fi · Climatic285"><img src="docs/support.svg" alt="Support" width="124" height="36"></a>
 </p>
 
-## Első indítás
+## Magyar
 
-1. Indítsd el a [SteamGameCollector-v4.2.0.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.exe) fájlt. Nincs szükség telepítésre.
+Keress ingyenes Steam-játékokat és DLC-ket, nézd meg az akciókat, és becsüld meg a raktárad értékét. A Windows-verzió tartalmazza a Pythont.
+
+### Első indítás
+
+1. Indítsd el a [SteamGameCollector-v4.2.1.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.exe) fájlt. Nincs szükség telepítésre.
 2. Várd meg, amíg betöltődik a játéklista. A profil és a Steam API-kulcs mezője üresen maradhat.
 3. Írj be egy címet a **Szűrés névre** mezőbe, vagy válaszd az **Ingyenes** szűrőt. Kattints duplán egy játékra a Steam áruházi oldalának megnyitásához.
 
 ![A Játékok fül a névszűrővel, az árakkal és a könyvtár állapotával](docs/games-hu.png)
+
 *Példa kitalált játékokkal és árakkal. A zöld sor ingyenes játékot, a sárga akciós fizetős játékot, a lila DLC-t jelöl.*
 
-## Mihez kell API-kulcs?
+**Állapot** · A zöld keretes **Megvan** azt jelenti, hogy a játék szerepel a Steam által visszaadott könyvtárban. A piros keretes **Nincs meg** azt jelzi, hogy hiányzik a listából. A **?** ellenőrizetlen állapotot jelöl. Egyes DLC-k és ingyenes játékok akkor is kimaradhatnak a listából, ha megvannak.
+
+### Mihez kell API-kulcs?
 
 | Mit szeretnél megnézni? | Mire van szükséged? |
 | --- | --- |
@@ -37,7 +39,7 @@
 
 A raktárérték euróban megadott becslés a Skinport, a Market.CSGO és a Steam árai alapján. Csak az árral rendelkező tárgyak számítanak bele.
 
-## Hasznos beállítások
+### Hasznos beállítások
 
 - **Rendezés és mentés** — Kattints egy oszlop fejlécére a rendezéshez. A **Mentés fájlba** gombbal Excel- vagy CSV-fájlt készíthetsz.
 - **Nyelv és megjelenés** — A **Beállítások** fülön 19 nyelv, valamint világos és sötét téma közül választhatsz.
@@ -47,17 +49,121 @@ A raktárérték euróban megadott becslés a Skinport, a Market.CSGO és a Stea
 <summary><strong>Indítás a Python-változattal</strong></summary>
 
 1. Telepítsd a [Python](https://www.python.org/downloads/windows/) 3.10-es vagy újabb verzióját.
-2. Töltsd le a [SteamGameCollector-v4.2.0.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.0/SteamGameCollector-v4.2.0.zip) fájlt, és csomagold ki.
+2. Töltsd le a [SteamGameCollector-v4.2.1.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.zip) fájlt, és csomagold ki.
 3. Indítsd el a `start.bat` fájlt. Első alkalommal a program külön környezetbe telepíti a szükséges csomagokat.
 
 </details>
 
-## Adatkezelés
+### Adatkezelés
 
 A program nem menti el a Steam API-kulcsodat. A profilodat, a beállításokat és a legutóbb betöltött adatokat a gépeden tárolja. A játékokat és a DLC-ket a Steam áruházában adhatod a könyvtáradhoz.
 
 [Részletes magyar útmutató](README_hu.txt) · [Összes kiadás](https://github.com/Climatic285/Steam-Game-Collector/releases)
 
+A fejlesztés mesterséges intelligencia (AI) segítségével történt. A Steam Game Collector független, nem hivatalos alkalmazás, és nem áll kapcsolatban a Valve-val.
+
 ---
 
-A fejlesztés mesterséges intelligencia (AI) segítségével történt. A Steam Game Collector független, nem hivatalos alkalmazás, és nem áll kapcsolatban a Valve-val.
+<p align="center"><a href="#magyar"><strong>Magyar</strong></a> &nbsp;·&nbsp; <a href="#english"><strong>English</strong></a> &nbsp;·&nbsp; <a href="#русский"><strong>Русский</strong></a></p>
+
+## English
+
+Find free Steam games and DLC, browse seasonal deals and estimate the value of your inventory. The Windows EXE includes Python.
+
+### Get started
+
+1. Run [SteamGameCollector-v4.2.1.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.exe). No installation is required.
+2. Wait for the game list to load. You can leave both the profile and Steam API key fields blank.
+3. Enter a title in **Filter by name** or select **Free**. Double-click a game to open its Steam store page.
+
+![The Games tab showing the name filter, prices and library status](docs/games-en.png)
+
+*Example with fictional games and prices. Green rows mark free games, yellow rows mark discounted paid games and purple rows mark DLC.*
+
+**Status** · A green **Owned** border means the game appears in the library returned by Steam. A red **Not owned** border means it is missing from that list. A **?** means the status is unverified. Some DLC and free games may be missing even if you own them.
+
+### When do I need an API key?
+
+| What would you like to see? | What do you need? |
+| --- | --- |
+| Free games, DLC and seasonal deals | An internet connection. During a seasonal sale, deals appear in a separate tab. |
+| Games you already own | Enter your profile URL or SteamID64 and your Steam API key, then click **Search**. |
+| Your inventory value | Enter your profile, open **Inventory** and click **Refresh**. Your inventory must be public. |
+
+Inventory estimates use prices in euros from Skinport, Market.CSGO and Steam. Only items with a known price count toward the total.
+
+### Useful settings
+
+- **Sort and export** — Click a column heading to sort. Use **Save to file** to create an Excel or CSV file.
+- **Language and appearance** — Open **Settings** to choose from 19 languages and switch between light and dark themes.
+- **Updates** — The app checks GitHub for new versions. Save the new EXE under a different name. Once verified, close the current app and run the new file.
+
+<details>
+<summary><strong>Run the Python version</strong></summary>
+
+1. Install [Python](https://www.python.org/downloads/windows/) 3.10 or newer.
+2. Download and extract [SteamGameCollector-v4.2.1.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.zip).
+3. Run `start.bat`. On the first launch, the script installs the required packages in a dedicated environment.
+
+</details>
+
+### Privacy
+
+The app does not save your Steam API key. It stores your profile, settings and recently loaded data on your computer. To add games and DLC to your library, use the Steam store.
+
+[Detailed English guide](README_en.txt) · [All releases](https://github.com/Climatic285/Steam-Game-Collector/releases)
+
+Steam Game Collector was developed with the assistance of artificial intelligence (AI). It is an independent, unofficial app with no affiliation to Valve.
+
+---
+
+<p align="center"><a href="#magyar"><strong>Magyar</strong></a> &nbsp;·&nbsp; <a href="#english"><strong>English</strong></a> &nbsp;·&nbsp; <a href="#русский"><strong>Русский</strong></a></p>
+
+## Русский
+
+Находите бесплатные игры и DLC в Steam, следите за распродажами и оценивайте стоимость инвентаря. В EXE для Windows уже включён Python.
+
+### Первый запуск
+
+1. Запустите [SteamGameCollector-v4.2.1.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.exe). Установка не требуется.
+2. Дождитесь загрузки списка игр. Поля профиля и ключа Steam API можно оставить пустыми.
+3. Введите название в поле **Фильтр по названию** или выберите **Бесплатные**. Дважды щёлкните по игре, чтобы открыть её страницу в магазине Steam.
+
+![Вкладка «Игры» с фильтром по названию, ценами и статусом игр в библиотеке](docs/games-ru.png)
+
+*Пример с вымышленными играми и ценами. Зелёным отмечены бесплатные игры, жёлтым — платные игры со скидкой, фиолетовым — DLC.*
+
+**Статус** · Зелёная рамка **Есть** означает, что игра входит в список библиотеки, полученный от Steam. Красная рамка **Нет** означает, что игры нет в этом списке. Знак **?** означает, что статус не проверен. Некоторые DLC и бесплатные игры могут отсутствовать в списке, даже если они у вас есть.
+
+### Когда нужен ключ API?
+
+| Что вы хотите посмотреть? | Что для этого нужно? |
+| --- | --- |
+| Бесплатные игры, DLC и сезонные скидки | Достаточно подключения к интернету. Во время сезонной распродажи скидки появятся на отдельной вкладке. |
+| Какие игры уже есть в библиотеке | Укажите URL профиля или SteamID64 и ключ Steam API, затем нажмите **Поиск**. |
+| Стоимость инвентаря | Укажите профиль, откройте вкладку **Инвентарь** и нажмите **Обновить**. Инвентарь должен быть общедоступным. |
+
+Примерная стоимость инвентаря рассчитывается в евро по ценам Skinport, Market.CSGO и Steam. В общую сумму входят только предметы с известной ценой.
+
+### Полезные настройки
+
+- **Сортировка и экспорт** — Нажмите на заголовок столбца для сортировки. Кнопка **Сохранить в файл** позволяет создать файл Excel или CSV.
+- **Язык и оформление** — На вкладке **Настройки** можно выбрать один из 19 языков и переключиться между светлой и тёмной темами.
+- **Обновления** — Программа проверяет наличие новых версий на GitHub. Сохраните новый EXE под другим именем. После проверки файла закройте текущую версию и запустите новую.
+
+<details>
+<summary><strong>Запуск версии на Python</strong></summary>
+
+1. Установите [Python](https://www.python.org/downloads/windows/) 3.10 или новее.
+2. Скачайте и распакуйте [SteamGameCollector-v4.2.1.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.zip).
+3. Запустите `start.bat`. При первом запуске необходимые пакеты установятся в отдельное окружение.
+
+</details>
+
+### Конфиденциальность
+
+Программа не сохраняет ваш ключ Steam API. Профиль, настройки и последние загруженные данные хранятся на вашем компьютере. Игры и DLC можно добавить в библиотеку через магазин Steam.
+
+[Подробное руководство на русском языке](README_ru.txt) · [Все выпуски](https://github.com/Climatic285/Steam-Game-Collector/releases)
+
+Программа Steam Game Collector разработана с помощью искусственного интеллекта (AI). Это независимое неофициальное приложение, не связанное с Valve.

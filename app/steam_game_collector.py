@@ -17,7 +17,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font, messagebox, ttk
+from ownership_tree import OwnershipTree, OWNED_COLOR, MISSING_COLOR
 
 try:
     import requests
@@ -194,13 +195,20 @@ def get_owned(session, key: str, steamid: str) -> set[int]:
               "include_free_sub": 1, "skip_unvetted_apps": "false"}
     data = request_json(session, f"{API_URL}/IPlayerService/GetOwnedGames/v1/",
                         params, "Könyvtár lekérése")
-    games = data.get("response", {}).get("games")
-    if not games:
+    response = data.get("response")
+    games = response.get("games") if isinstance(response, dict) else None
+    if not isinstance(games, list) or not games:
         raise CollectorError(
             "A könyvtár nem kérhető le: a játékadatok valószínűleg privátak (vagy a fiók üres).\n"
             "Steam: Profil > Profil szerkesztése > Adatvédelmi beállítások > "
             "„Játékadatok”: Nyilvános.")
-    return {int(g["appid"]) for g in games if "appid" in g}
+    try:
+        ids = {int(g["appid"]) for g in games}
+        if any(appid <= 0 for appid in ids) or int(response.get("game_count", len(games))) != len(ids):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise CollectorError("A Steam hiányos könyvtárat küldött. Próbáld újra később.") from None
+    return ids
 
 
 # ---------------------------------------------------------------- Áruházi keresés
@@ -335,8 +343,10 @@ def status_of(game: Game, owned: set[int] | None) -> str:
 def build_workbook(games: list[Game], owned: set[int] | None, result: str) -> Workbook:
     thin = Side(style="thin", color="BFBFBF")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
-    fills = {key: PatternFill("solid", fgColor=color) for key, color in
-             ((OWNED, "C6EFCE"), (MISSING, "FFEB9C"), (UNKNOWN, "FFC7CE"))}
+    state_borders = {}
+    for label, color in ((OWNED, OWNED_COLOR), (MISSING, MISSING_COLOR)):
+        edge = Side(style="medium", color="FF" + color[1:])
+        state_borders[label] = Border(left=edge, right=edge, top=edge, bottom=edge)
     head_fill = PatternFill("solid", fgColor="1B2838")
     head_font = Font(name="Arial", bold=True, color="FFFFFF", size=11)
     body = Font(name="Arial", size=10)
@@ -347,17 +357,18 @@ def build_workbook(games: list[Game], owned: set[int] | None, result: str) -> Wo
     info.column_dimensions["A"].width = 24
     info.column_dimensions["B"].width = 95
     lines = [
-        ("Steam Game Collector 2.0", None),
+        (f"Steam Game Collector {VERSION}", None),
         ("Utolsó futás", datetime.now().strftime("%Y.%m.%d. %H:%M")),
         ("Lekérdezés", result),
         ("HASZNÁLAT", None),
-        ("Frissítés", "Indítsd el a start.bat fájlt, keress, majd exportálj újra."),
+        ("Frissítés", "Indíts új keresést a programban, majd exportálj újra."),
         ("Szűrés", "Az „Összes játék” lapon a fejléc nyilaival szűrhetsz."),
         ("Megnyitás", "A Steam-linkre kattintva megnyílik az áruházi oldal."),
         ("SZÍNEK", None),
-        ("Szín", "Zöld: ingyenes."),
-        ("Szín", "Sárga: fizetős."),
-        ("Szín", "Lila: DLC."),
+        ("Sorok", "Az ingyenes játékok zöldek, a fizetős játékok sárgák, a DLC-k lilák."),
+        (OWNED, "A zöld keret a könyvtárban megtalált játékokat jelöli."),
+        (MISSING, "A piros keret a lekért könyvtárból hiányzó játékokat jelöli."),
+        (UNKNOWN, "Az állapot nem ellenőrizhető, ezért nincs színes keret."),
         ("ADATOK", None),
         ("Könyvtár", "Steam Web API."),
         ("Játéklista", "A Steam áruház keresője (ingyenes árszűrő, Játékok kategória)."),
@@ -377,8 +388,8 @@ def build_workbook(games: list[Game], owned: set[int] | None, result: str) -> Wo
         if right is None and row > 1:
             a.fill = b.fill = head_fill
             a.font = head_font
-        if left in fills:
-            a.fill = fills[left]
+        if left in state_borders:
+            a.border = state_borders[left]
 
     ws = wb.create_sheet("Összes játék")
     headers = ["Sorszám", "Játék neve", "Steam AppID", "Állapot", "Steam-link", "Megjelenési dátum", "Típus", "Ár", "Eredeti ár"]
@@ -401,6 +412,8 @@ def build_workbook(games: list[Game], owned: set[int] | None, result: str) -> Wo
             if isinstance(value, str):
                 cell.data_type = "s"   # az „=” jellel kezdődő név se legyen képlet
             cell.font, cell.fill, cell.border = body, PatternFill("solid", fgColor=KIND_COLORS[game.kind][1:]), border
+        if status in state_borders:
+            ws.cell(number + 1, 4).border = state_borders[status]
         link_cell = ws.cell(number + 1, 5)
         link_cell.hyperlink = link
         link_cell.font = Font(name="Arial", size=10, color="0563C1", underline="single")
@@ -442,22 +455,21 @@ def save_csv(games: list[Game], owned: set[int] | None, path: Path) -> None:
 PAID_PAGES = 10   # akciós fizetős játék és DLC: legfeljebb ennyi oldal (kb. 1000 db)
 
 
-def search_all(fresh: bool, max_pages: int | None):
+def search_all(fresh: bool):
     """Ingyenes + akciós fizetős játékok és DLC-k. API-kulcs nem kell hozzá."""
     session = requests.Session()
     found: dict[int, Game] = {}
     problems = []
-    cached = None if fresh or max_pages else load_cache()
+    cached = None if fresh else load_cache()
     if cached:
         found.update(cached)
         if PROGRESS:
             PROGRESS(list(cached.values()))
-    paid = max_pages or PAID_PAGES
     # (csak akció, oldalkorlát, ingyenes, DLC)
-    jobs = [(True, max_pages, True, False), (True, paid, False, False),
-            (True, paid, False, True), (False, max_pages or PAID_PAGES, True, True)]
+    jobs = [(True, None, True, False), (True, PAID_PAGES, False, False),
+            (True, PAID_PAGES, False, True), (False, PAID_PAGES, True, True)]
     if not cached:
-        jobs.append((False, max_pages, True, False))
+        jobs.append((False, None, True, False))
     for discounted, pages, free, dlc in jobs:
         try:
             search_free(session, discounted, found, pages, free, dlc)
@@ -466,7 +478,7 @@ def search_all(fresh: bool, max_pages: int | None):
             problems.append(str(exc))
     if not found:
         raise CollectorError("Egyetlen játékot sem sikerült lekérni.")
-    if not cached and not problems and not max_pages:
+    if not cached and not problems:
         save_cache({k: g for k, g in found.items() if g.kind == "free"})
     games = sorted(found.values(), key=lambda g: (g.name.casefold(), g.appid))
     return games, not problems
@@ -548,7 +560,8 @@ class App(tk.Tk):
         self.games, self.owned, self.updated, self.stale, self.busy = [], None, "", False, False
         self.search, self.key = tk.StringVar(), tk.StringVar()
         self.profile = tk.StringVar(value=self.cfg.get("profile", ""))
-        self.fresh, self.quick = tk.BooleanVar(), tk.BooleanVar()
+        self.fresh = tk.BooleanVar()
+        self.library_request = 0
         self.status, self.chosen = tk.StringVar(), 0
         self.sort = None
         self.search.trace_add("write", lambda *_: self.refresh())
@@ -560,12 +573,13 @@ class App(tk.Tk):
             (n for n, v in GAMES.items() if v[0] == self.inventory.appid), "Counter-Strike 2"))
         self.inv_search, self.inv_auto = tk.StringVar(), tk.BooleanVar(value=True)
         self.inv_category = ""
+        self.inv_apps, self.inv_seen = set(), -1
+        self.profile.trace_add("write", self.profile_changed)
         self.build()
         self.after(100, self.poll)
         self.after(3_600_000, self.hourly)
         global PROGRESS
         PROGRESS = lambda games: self.events.put(("partial", games))
-        self.inv_apps, self.inv_seen = set(), -1
         self.bundles, self.checked = set(), set()
         try:
             self.parents = {int(k): v for k, v in json.loads(DLC_CACHE.read_text(encoding="utf-8")).items()}
@@ -697,7 +711,7 @@ class App(tk.Tk):
         """Induláskor minden betöltődik; mentett adat nélkül töltőképernyő takarja az ablakot."""
         cached = self.load_games_cache()
         self.refresh()
-        self.run_job(None, None, False)
+        self.run_job(False)
         profile = self.profile.get().strip()
         if profile:
             self.inventory.load(profile, self.inv_game.get())
@@ -725,6 +739,14 @@ class App(tk.Tk):
                 self.show_status()
         self.after(200, check)
 
+    def profile_changed(self, *_):
+        # Egy régebbi kérés akkor sem érvényes, ha közben visszaváltunk a profilra.
+        self.library_request += 1
+        self.inv_apps, self.inv_seen = set(), -1
+        if self.owned is not None:
+            self.owned = None
+            self.refresh()
+
     def remember_profile(self, profile):
         if self.cfg.get("profile") != profile:
             self.cfg["profile"] = profile
@@ -735,7 +757,8 @@ class App(tk.Tk):
             d = json.loads(GAMES_CACHE.read_text(encoding="utf-8"))
             games = [Game(i, n, date.fromisoformat(r) if is_date else r, *rest)
                      for i, n, r, is_date, *rest in d["games"]]
-            owned = d["owned"] if d["profile"] == self.profile.get() else None
+            profile = self.profile.get().strip()
+            owned = d["owned"] if profile and d["profile"] == profile else None
             self.games, self.updated = games, d["updated"]
             self.owned = None if owned is None else set(owned)
         except (OSError, ValueError, KeyError, TypeError):
@@ -747,7 +770,7 @@ class App(tk.Tk):
                  g.kind, g.price, g.original] for g in self.games]
         try:
             GAMES_CACHE.write_text(json.dumps({
-                "games": rows, "updated": self.updated, "profile": self.profile.get(),
+                "games": rows, "updated": self.updated, "profile": self.profile.get().strip(),
                 "owned": None if self.owned is None else list(self.owned)}), encoding="utf-8")
         except OSError:
             pass
@@ -798,7 +821,6 @@ class App(tk.Tk):
             entry.bind("<Return>", lambda e: self.start())
         ttk.Button(top, text=self.t("get_key"), command=lambda: webbrowser.open(KEY_URL)).grid(row=1, column=2)
         ttk.Checkbutton(top, text=self.t("fresh"), variable=self.fresh).grid(row=2, column=0, sticky="w")
-        ttk.Checkbutton(top, text=self.t("quick"), variable=self.quick).grid(row=2, column=1, sticky="w")
         ttk.Button(top, text=self.t("search"), command=self.start).grid(row=2, column=2)
 
         ttk.Label(games, text=self.t("hint"), wraplength=920).pack(anchor="w", pady=(4, 0))
@@ -812,14 +834,22 @@ class App(tk.Tk):
         self.combo.bind("<<ComboboxSelected>>", lambda e: self.refresh())
         ttk.Button(bar, text=self.t("export"), command=self.export).pack(side="right")
 
-        self.tree = ttk.Treeview(games, columns=[c for c, _ in self.COLUMNS], show="headings")
+        face = font.nametofont("TkDefaultFont")
+        style.configure("Games.Treeview", rowheight=max(26, face.metrics("linespace") + 10))
+        self.tree = OwnershipTree(games, columns=[c for c, _ in self.COLUMNS], show="headings",
+                                  style="Games.Treeview", owned=self.t("owned"), missing=self.t("missing"),
+                                  open_game=self.open_game)
         for column, width in self.COLUMNS:
+            width = max(width, face.measure(self.t(column)) + 18)
+            if column == "status":
+                width = max(width, face.measure(self.t("owned")) + 28, face.measure(self.t("missing")) + 28)
             self.tree.heading(column, text=self.t(column), command=lambda c=column: self.sort_by(c))
-            self.tree.column(column, width=width, stretch=column == "name")
+            self.tree.column(column, width=width, minwidth=width if column == "status" else 24,
+                             anchor="center" if column == "status" else "w", stretch=column == "name")
         for kind, color in KIND_COLORS.items():
             self.tree.tag_configure(kind, background=color, foreground="#000000")
         scroll = ttk.Scrollbar(games, command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.attach_scrollbar(scroll)
         scroll.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<Double-1>", self.open_store)
@@ -893,38 +923,34 @@ class App(tk.Tk):
         if key and not re.fullmatch(r"[0-9A-Fa-f]{32}", key):
             return messagebox.showerror(self.t("error"), self.t("bad_key"))
         self.key.set("")
-        self.cfg["profile"] = profile
-        save_config(self.cfg)
-        if self.busy and key:      # már fut a betöltés: a saját könyvtárat külön kérjük le
-            threading.Thread(target=self.owned_only, args=(key, profile), daemon=True).start()
-        elif not self.busy:
-            self.run_job(key or None, profile, self.fresh.get())
+        self.remember_profile(profile)
+        if key:
+            self.library_request += 1
+            threading.Thread(target=self.owned_only, args=(key, profile, self.library_request), daemon=True).start()
+        if not self.busy:
+            self.run_job(self.fresh.get())
 
-    def owned_only(self, key, profile):
+    def owned_only(self, key, profile, request):
         try:
-            self.events.put(("owned", fetch_owned(key, profile)))
+            self.events.put(("owned", (request, fetch_owned(key, profile))))
         except CollectorError as exc:
-            self.events.put(("owned_error", str(exc)))
+            self.events.put(("owned_error", (request, str(exc))))
         except Exception as exc:
-            self.events.put(("owned_error", type(exc).__name__))
+            self.events.put(("owned_error", (request, type(exc).__name__)))
 
     def hourly(self):
         if self.games and not self.busy:
-            self.run_job(None, None, True)   # az árfrissítéshez nem kell kulcs
+            self.run_job(True)
         self.after(3_600_000, self.hourly)
 
-    def run_job(self, key, profile, fresh):
+    def run_job(self, fresh):
         self.busy = True
         self.show_status()
-        pages = 2 if self.quick.get() else None
-        threading.Thread(target=self.work, args=(key, profile, fresh, pages), daemon=True).start()
+        threading.Thread(target=self.work, args=(fresh,), daemon=True).start()
 
-    def work(self, key, profile, fresh, pages):
+    def work(self, fresh):
         try:
-            owned = fetch_owned(key, profile) if key else None
-            del key
-            games, complete = search_all(fresh, pages)
-            self.events.put(("done", (games, owned, complete)))
+            self.events.put(("done", search_all(fresh)))
         except CollectorError as exc:
             self.events.put(("error", str(exc)))
         except Exception as exc:
@@ -935,20 +961,24 @@ class App(tk.Tk):
         if self.inventory.version != self.inv_seen:
             self.inv_seen = self.inventory.version
             names = {v[0]: n for n, v in GAMES.items() if v[0] != 753}
-            apps = {a for a, i in list(self.inventory.all.items()) if i and a in names}
+            profile = self.profile.get().strip()
+            apps = {a for a, i in list(self.inventory.all.items()) if i and a in names
+                    and profile and profile == self.inventory.profile}
             if apps != self.inv_apps:
                 self.inv_apps = apps
                 for a in apps:
-                    new[a] = Game(a, names[a], "", "paid" if a == 252490 else "free")
+                    new[a] = Game(a, names[a], "", kind="paid" if a == 252490 else "free")
         while not self.events.empty():
             kind, value = self.events.get()
-            if kind == "owned":
-                self.owned = value
+            if kind in ("owned", "owned_error"):
+                request, data = value
+                if request != self.library_request:
+                    continue
+                self.owned = data if kind == "owned" else None
                 self.save_games_cache()
                 self.refresh()
-                continue
-            if kind == "owned_error":
-                messagebox.showerror(self.t("error"), value)
+                if kind == "owned_error":
+                    messagebox.showerror(self.t("error"), data)
                 continue
             if kind == "parent":
                 appid, base = value
@@ -982,8 +1012,7 @@ class App(tk.Tk):
                 self.show_status()
                 messagebox.showerror(self.t("error"), value)
             else:
-                games, owned, complete = value
-                self.owned = owned if owned is not None else self.owned
+                games, complete = value
                 self.stale = not complete
                 if not complete:                  # hibánál a régi adat megmarad, az új hozzáadódik
                     games = list({g.appid: g for g in self.games + games}.values())
@@ -1018,7 +1047,7 @@ class App(tk.Tk):
             games = sorted(games, key=lambda g: (self.parents.get(g.appid, (0, g.name))[1].casefold(),
                                                  g.kind == "dlc", g.name.casefold()))
         for g in games:
-            state = OWNED if g.appid in self.inv_apps else status_of(g, self.owned)
+            state = status_of(g, self.owned)
             if text not in self.display_name(g).casefold():
                 continue
             if wanted in KIND_COLORS and g.kind != wanted:
@@ -1030,6 +1059,7 @@ class App(tk.Tk):
             self.tree.insert("", "end", iid=str(g.appid), tags=(g.kind,), values=(
                 self.display_name(g), self.t(g.kind), price, g.original, label, str(g.release or "-")))
         self.apply_sort()
+        self.tree.schedule_borders()
 
     def sort_by(self, column):
         self.sort = (column, self.sort is not None and self.sort[0] == column and not self.sort[1])
@@ -1053,7 +1083,10 @@ class App(tk.Tk):
     def open_store(self, event):
         item = self.tree.identify_row(event.y)
         if item:
-            webbrowser.open(f"https://store.steampowered.com/app/{item}/")
+            self.open_game(item)
+
+    def open_game(self, item):
+        webbrowser.open(f"https://store.steampowered.com/app/{item}/")
 
     def open_readme(self):
         code = self.cfg.get("language") or system_language()

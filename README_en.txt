@@ -1,13 +1,14 @@
-Steam Game Collector 4.2.0
+Steam Game Collector 4.2.1
 
 QUICK START
-1. On Windows x64, run SteamGameCollector-v4.2.0.exe.
+1. On Windows x64, run SteamGameCollector-v4.2.1.exe.
    For the ZIP version, install Python 3.10 or newer, extract the ZIP and run start.bat.
 2. You can search for games without a key.
 3. To mark games you own, enter your profile and Steam API key, then click Search.
    The app does not save your API key.
 
 Colours: green = free, yellow = paid, purple = DLC.
+In the Status column, a green border means the game appears in the library returned by Steam. A red border means it is missing from that list. A question mark means unverified. Steam may omit some DLC and free games.
 Prices refresh hourly while the program runs.
 Only discounted paid games and DLC are listed (about 1000 per search).
 Free DLC is also limited to about 1000.

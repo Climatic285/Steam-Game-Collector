@@ -29,13 +29,19 @@ def smoke_test(folder):
             {"name": name}, {"name": name + ".sha256"}]}]
         if not all(app.updater.asset()):
             raise RuntimeError("Incorrect update package names")
-        app.games = [sgc.Game(1, "Próba ✓", "2026")]
+        app.games = [sgc.Game(1, "Próba ✓", "2026"), sgc.Game(2, "Beta", "2025")]
+        app.owned = {1}
         for lang in sorted(sgc.LANGS):
             app.cfg["language"] = lang
             app.build()
             app.update_idletasks()
-            if len(app.tree.get_children()) != 1:
-                raise RuntimeError(f"List rendering failed for {lang}")
+            states = [app.tree.set(item, "status") for item in app.tree.get_children()]
+            if states != [app.t("owned"), app.t("missing")]:
+                raise RuntimeError(f"Library status rendering failed for {lang}")
+        app.owned = None
+        app.refresh()
+        if app.tree.set("1", "status") != "?":
+            raise RuntimeError("Unverified account has an ownership status")
         ImageTk.PhotoImage(Image.new("RGB", (16, 16)), master=app)
         sgc.save_csv(app.games, None, folder / "test.csv")
         sgc.save_workbook(sgc.build_workbook(app.games, None, "test"), folder / "test.xlsx")

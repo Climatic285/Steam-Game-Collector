@@ -1,7 +1,7 @@
-Steam Game Collector 4.2.0
+Steam Game Collector 4.2.1
 
 GYORS KEZDÉS
-1. Windows x64 rendszeren indítsd el a SteamGameCollector-v4.2.0.exe fájlt.
+1. Windows x64 rendszeren indítsd el a SteamGameCollector-v4.2.1.exe fájlt.
    A ZIP-es változathoz telepítsd a Python 3.10-es vagy újabb verzióját,
    csomagold ki a ZIP-et, és indítsd el a start.bat fájlt.
 2. A játékok kereséséhez nem kell API-kulcs.
@@ -9,6 +9,7 @@ GYORS KEZDÉS
    majd kattints a Keresés gombra. A program a kulcsot nem menti el.
 
 Színek: zöld = ingyenes, sárga = fizetős, lila = DLC.
+Az Állapot oszlopban a zöld keret azt jelenti, hogy a játék szerepel a Steam által visszaadott könyvtárban. A piros keret azt jelenti, hogy nem szerepel benne. A kérdőjel ellenőrizetlen állapotot jelöl. Egyes DLC-k és ingyenes játékok hiányozhatnak a Steam listájáról.
 Az árak óránként frissülnek, amíg a program fut.
 Fizetős játékokból és DLC-kből csak az akciósak látszanak (keresésenként kb. 1000).
 Ingyenes DLC-kből is legfeljebb kb. 1000.
