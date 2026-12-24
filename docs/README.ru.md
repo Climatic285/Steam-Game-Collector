@@ -6,12 +6,12 @@
 <p align="center">Находите бесплатные игры и DLC в Steam, следите за распродажами и оценивайте стоимость инвентаря.</p>
 
 <p align="center">
-  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.exe"><strong>↓ Скачать для Windows (.exe)</strong></a><br>
-  <sub>v4.2.1 &nbsp;·&nbsp; Windows x64 &nbsp;·&nbsp; Python уже включён</sub>
+  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.exe"><strong>↓ Скачать для Windows (.exe)</strong></a><br>
+  <sub>v4.2.2 &nbsp;·&nbsp; Windows x64 &nbsp;·&nbsp; Python уже включён</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.zip">Версия на Python (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.1">Описание выпуска и контрольные суммы</a>
+  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.zip">Версия на Python (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.2">Описание выпуска и контрольные суммы</a>
 </p>
 
 <p align="center">
@@ -20,7 +20,9 @@
 
 ## Первый запуск
 
-1. Запустите [SteamGameCollector-v4.2.1.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.exe). Установка не требуется.
+**Переход с v4.2.1** – Скачайте EXE по ссылке ниже один раз, закройте старую программу и запустите новый файл.
+
+1. Запустите [SteamGameCollector-v4.2.2.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.exe). Установка не требуется.
 2. Дождитесь загрузки списка игр. Поля профиля и ключа Steam API можно оставить пустыми.
 3. Введите название в поле **Фильтр по названию** или выберите **Бесплатные**. Дважды щёлкните по игре, чтобы открыть её страницу в магазине Steam.
 
@@ -38,19 +40,21 @@
 | Какие игры уже есть в библиотеке | Укажите URL профиля или SteamID64 и ключ Steam API, затем нажмите **Поиск**. |
 | Стоимость инвентаря | Укажите профиль, откройте вкладку **Инвентарь** и нажмите **Обновить**. Инвентарь должен быть общедоступным. |
 
+Если у бесплатного DLC нет исходной цены, в столбце **Цена без скидки** появится «-».
+
 Примерная стоимость инвентаря рассчитывается в евро по ценам Skinport, Market.CSGO и Steam. В общую сумму входят только предметы с известной ценой.
 
 ## Полезные настройки
 
 - **Сортировка и экспорт** — Нажмите на заголовок столбца для сортировки. Кнопка **Сохранить в файл** позволяет создать файл Excel или CSV.
 - **Язык и оформление** — На вкладке **Настройки** можно выбрать один из 19 языков и переключиться между светлой и тёмной темами.
-- **Обновления** — Программа проверяет наличие новых версий на GitHub. Сохраните новый EXE под другим именем. После проверки файла закройте текущую версию и запустите новую.
+- **Обновления** — v4.2.2 — последний EXE, который нужно скачать отдельно. Сохраните этот файл запуска. Когда появится новая версия, нажмите **Обновить и перезапустить**. Программа проверит архив и закроет предыдущую версию после успешного запуска новой.
 
 <details>
 <summary><strong>Запуск версии на Python</strong></summary>
 
 1. Установите [Python](https://www.python.org/downloads/windows/) 3.10 или новее.
-2. Скачайте и распакуйте [SteamGameCollector-v4.2.1.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.1/SteamGameCollector-v4.2.1.zip).
+2. Скачайте и распакуйте [SteamGameCollector-v4.2.2.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.zip).
 3. Запустите `start.bat`. При первом запуске необходимые пакеты установятся в отдельное окружение.
 
 </details>

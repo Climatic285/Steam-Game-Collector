@@ -28,14 +28,21 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --only-binary=:all: -r tools/requirements-windows.txt
-      - name: Build Python ZIP and checksum
+      - name: Run offline tests
+        run: python -m unittest discover -s tests -v
+      - name: Build and verify the update ZIP and checksum
         run: python tools/build_release.py
-      - name: Build and test the standalone Windows EXE
+      - name: Build and test the one-time Windows launcher
+        if: github.ref_name == 'v4.2.2'
         run: python tools/build_windows.py
-      - name: Publish both packages and checksums
+      - name: Test activation and rollback with the real launcher
+        if: github.ref_name == 'v4.2.2'
+        run: python tests/check_launcher.py
+      - name: Publish the update and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $base = "dist/SteamGameCollector-$env:RELEASE_TAG"
-          $assets = @("$base.exe", "$base.exe.sha256", "$base.zip", "$base.zip.sha256")
+          $assets = @("$base.zip", "$base.zip.sha256")
+          if ($env:RELEASE_TAG -eq "v4.2.2") { $assets += @("$base.exe", "$base.exe.sha256") }
           gh release create "$env:RELEASE_TAG" @assets --verify-tag --title "Steam Game Collector $env:RELEASE_TAG" --notes-file tools/release_notes.md

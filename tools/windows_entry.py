@@ -3,6 +3,46 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from release_store import BASE, ReleaseStore, restart
+
+
+def launch(token=None):
+    """Boot the verified installed ZIP, or the built-in app on first use."""
+    store = ReleaseStore()
+    ready = False
+    record = None
+
+    def window_ready():
+        nonlocal ready
+        if token:
+            store.confirm(token, record)
+        ready = True
+
+    try:
+        record = store.candidate(token) if token else store.active()
+        if record:
+            payload = store.unpack(record, Path(sys._MEIPASS) / "sgc_release")
+            sys.path.insert(0, str(payload))
+            sys.dont_write_bytecode = True
+        import steam_game_collector as sgc
+        if record and (sgc.BASE_DIR != payload.resolve() or sgc.VERSION != record["version"]):
+            raise RuntimeError("The installed application did not load")
+        if not record and sgc.VERSION != BASE:
+            raise RuntimeError("Unexpected built-in version")
+        sgc.main(on_ready=window_ready)
+        if not ready:
+            raise RuntimeError("The application did not acknowledge startup")
+    except (Exception, SystemExit):
+        if ready or (not token and record is None):
+            raise
+        if token:
+            # The old instance is still open and can report the failure.
+            store.cancel(token)
+            sys.exit(1)
+        # A previously working local package was damaged. Use a fresh process
+        # so no partially imported modules survive the rollback.
+        store.rollback(record)
+        restart()
 
 
 def smoke_test(folder):
@@ -24,7 +64,7 @@ def smoke_test(folder):
         if not app.updater.slug:
             raise RuntimeError("Missing update configuration")
         tag = f"v{sgc.VERSION}"
-        name = f"SteamGameCollector-{tag}.exe"
+        name = f"SteamGameCollector-{tag}.zip"
         app.updater.releases = [{"tag_name": tag, "assets": [
             {"name": name}, {"name": name + ".sha256"}]}]
         if not all(app.updater.asset()):
@@ -60,6 +100,7 @@ if __name__ == "__main__":
             import traceback
             Path("self-test-error.log").write_text(traceback.format_exc(), encoding="utf-8")
             sys.exit(1)
+    elif len(sys.argv) == 3 and sys.argv[1] == "--activate":
+        launch(sys.argv[2])
     else:
-        from steam_game_collector import main
-        main()
+        launch()

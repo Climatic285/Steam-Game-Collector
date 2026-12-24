@@ -1,7 +1,7 @@
-Steam Game Collector 4.2.1
+Steam Game Collector 4.2.2
 
 GYORS KEZDÉS
-1. Windows x64 rendszeren indítsd el a SteamGameCollector-v4.2.1.exe fájlt.
+1. Windows x64 rendszeren indítsd el a SteamGameCollector-v4.2.2.exe fájlt.
    A ZIP-es változathoz telepítsd a Python 3.10-es vagy újabb verzióját,
    csomagold ki a ZIP-et, és indítsd el a start.bat fájlt.
 2. A játékok kereséséhez nem kell API-kulcs.
@@ -41,12 +41,12 @@ Nyelvek: magyar, angol, német, francia, spanyol, olasz, lengyel, orosz, egyszer
 japán, portugál, brazil portugál, török, koreai, holland, cseh, szlovák, ukrán.
 
 DLC-K
+Ingyenes DLC esetén az eredeti ár helyén „-” látszik, ha nincs megadva korábbi ár.
 Az alapjáték neve a háttérben, fokozatosan jelenik meg a DLC neve mellett (↳).
 Névre szűréskor vagy a DLC-szűrőnél a játék és a DLC-i egymás alá kerülnek.
 
 FRISSÍTÉS GITHUBRÓL
 A Beállítások fülön kézzel is kereshetsz új verziót.
-Az EXE ellenőrzi a letöltött fájlt. Mentsd új néven, zárd be a régi változatot,
-és indítsd el az újat. A beállítások megmaradnak.
+A v4.2.2 az utolsó külön letöltendő EXE. Ezt az indítót tartsd meg. Ha elérhető új verzió, kattints a Frissítés és újraindítás gombra. A program ellenőrzi a csomagot, és az új verzió sikeres indulása után bezárja a régit.
 Az EXE gyorsítótára a %LOCALAPPDATA%\SteamGameCollector\data mappában van.
 A Python-változat a ZIP-ből frissül, és a program melletti data mappát használja.

@@ -5,7 +5,8 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 FROZEN = getattr(sys, "frozen", False)
-ROOT = APP if FROZEN else APP.parent
+BUNDLE = Path(sys._MEIPASS).resolve() if FROZEN else None
+ROOT = APP if APP == BUNDLE else APP.parent
 if FROZEN:
     # A PyInstaller ideiglenes mappája a program bezárásakor megszűnik.
     DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "SteamGameCollector" / "data"

@@ -33,7 +33,7 @@ except ImportError:
 
 SEARCH_URL = "https://store.steampowered.com/search/results/"
 API_URL = "https://api.steampowered.com"
-from paths import APP as BASE_DIR, DATA, FROZEN, ROOT
+from paths import APP as BASE_DIR, BUNDLE, DATA, FROZEN, ROOT
 
 
 def desktop_dir() -> Path:
@@ -82,6 +82,17 @@ class Game:
     kind: str = "free"   # free | paid | dlc
     price: str = ""
     original: str = ""
+    free_dlc: bool = False
+
+    @property
+    def is_free(self):
+        return (self.kind == "free" or self.discounted or
+                (self.kind == "dlc" and (self.free_dlc or parse_price(self.price) == 0)))
+
+    @property
+    def original_display(self):
+        # A helykitöltő csak megjelenítéshez kell, nem számít akciónak.
+        return self.original or ("-" if self.kind == "dlc" and (self.is_free or not self.price) else "")
 
 
 # ---------------------------------------------------------------- Beállítások (kulcs SOSEM kerül bele)
@@ -250,7 +261,8 @@ def parse_rows(html: str, discounted: bool, free: bool = True, dlc: bool = False
         games.append(Game(int(appid), name, release, discounted and free,
                           "dlc" if dlc else "free" if free else "paid",
                           "" if free or not now else now.get_text(strip=True),
-                          old.get_text(strip=True) if old else ""))
+                          old.get_text(strip=True) if old else "",
+                          dlc and (free or (price is not None and price.get("data-price-final") == "0"))))
     return games, len(rows)
 
 
@@ -285,6 +297,9 @@ def search_free(session, discounted: bool, found: dict[int, Game], max_pages: in
         for game in games:
             old = found.get(game.appid)
             game.discounted = game.discounted or bool(old and old.discounted)
+            if old and game.kind == "dlc":
+                game.original = game.original or old.original
+                game.free_dlc = game.free_dlc or old.free_dlc
             found[game.appid] = game
 
     # az első oldalból derül ki a találatok száma és a tényleges oldalméret
@@ -406,7 +421,7 @@ def build_workbook(games: list[Game], owned: set[int] | None, result: str) -> Wo
         link = f"https://store.steampowered.com/app/{game.appid}/"
         name = ILLEGAL_CHARACTERS_RE.sub("", game.name) or "(ismeretlen név)"
         values = [number, name, game.appid, status, link, game.release or "nincs adat",
-                  KIND_NAMES[game.kind], game.price or ("0" if game.kind == "free" else ""), game.original]
+                  KIND_NAMES[game.kind], "0" if game.is_free else game.price, game.original_display]
         for col, value in enumerate(values, 1):
             cell = ws.cell(number + 1, col, value)
             if isinstance(value, str):
@@ -447,7 +462,7 @@ def save_csv(games: list[Game], owned: set[int] | None, path: Path) -> None:
             writer.writerow([number, name, g.appid, status_of(g, owned),
                              f"https://store.steampowered.com/app/{g.appid}/",
                              g.release or "nincs adat",
-                             KIND_NAMES[g.kind], g.price, g.original])
+                             KIND_NAMES[g.kind], "0" if g.is_free else g.price, g.original_display])
 
 
 # ---------------------------------------------------------------- Lekérdezés
@@ -552,7 +567,7 @@ class App(tk.Tk):
         if offline_test:
             self.withdraw()
         if FROZEN:
-            self.iconbitmap(default=str(BASE_DIR / "collector.ico"))
+            self.iconbitmap(default=str(BUNDLE / "collector.ico"))
         self.title(f"Steam Game Collector {VERSION}")
         self.geometry("980x640")
         self.events = queue.Queue()
@@ -600,8 +615,8 @@ class App(tk.Tk):
         """Az ár nélküli fizetős tételek ellenőrzése a háttérben, lassan."""
         session = requests.Session()
         while True:
-            game = None if self.busy else next((g for g in list(self.games) if g.kind != "free" and not g.price
-                         and not g.discounted and g.appid not in self.checked), None)
+            game = None if self.busy else next((g for g in list(self.games) if not g.is_free and not g.price
+                         and g.appid not in self.checked), None)
             if game is None:
                 time.sleep(2)
                 continue
@@ -627,7 +642,7 @@ class App(tk.Tk):
             tasks[self.t("price")] = (done, len(keys))
         for label, wanted, checked in (
                 ("DLC", lambda g: g.kind == "dlc", self.dlc_checked),
-                (self.t("paid"), lambda g: g.kind != "free" and not g.price and not g.discounted, self.checked)):
+                (self.t("paid"), lambda g: not g.is_free and not g.price, self.checked)):
             ids = [g.appid for g in self.games if wanted(g)]
             done = sum(i in checked for i in ids)
             if done < len(ids):
@@ -698,7 +713,7 @@ class App(tk.Tk):
         u = self.updater
         if u.done:
             u.done = False
-            if u.newer():
+            if u.state == "up_new" and u.newer():
                 u.dialog()
             elif u.manual:
                 messagebox.showinfo(self.t("updates"), self.t(u.state))
@@ -767,7 +782,7 @@ class App(tk.Tk):
 
     def save_games_cache(self):
         rows = [[g.appid, g.name, str(g.release), isinstance(g.release, date), g.discounted,
-                 g.kind, g.price, g.original] for g in self.games]
+                 g.kind, g.price, g.original, g.free_dlc] for g in self.games]
         try:
             GAMES_CACHE.write_text(json.dumps({
                 "games": rows, "updated": self.updated, "profile": self.profile.get().strip(),
@@ -860,6 +875,9 @@ class App(tk.Tk):
         box_u.pack(side="right", anchor="n")
         info = ttk.Label(box_u, justify="left", wraplength=320)
         info.pack(anchor="w")
+        if FROZEN:
+            ttk.Label(box_u, text=self.t("up_launcher"), justify="left", wraplength=300).pack(
+                anchor="w", pady=6)
         auto = tk.BooleanVar(value=self.cfg.get("auto_update", True))
 
         def toggle():
@@ -1055,9 +1073,9 @@ class App(tk.Tk):
             if (wanted == "owned" and state != OWNED) or (wanted == "missing" and state != MISSING):
                 continue
             label = self.t("owned") if state == OWNED else self.t("missing") if state == MISSING else "?"
-            price = self.t("free") if g.kind == "free" or g.discounted else g.price or (self.t("bundle") if g.appid in self.bundles else "-")
+            price = self.t("free") if g.is_free else g.price or (self.t("bundle") if g.appid in self.bundles else "-")
             self.tree.insert("", "end", iid=str(g.appid), tags=(g.kind,), values=(
-                self.display_name(g), self.t(g.kind), price, g.original, label, str(g.release or "-")))
+                self.display_name(g), self.t(g.kind), price, g.original_display, label, str(g.release or "-")))
         self.apply_sort()
         self.tree.schedule_borders()
 
@@ -1107,7 +1125,7 @@ class App(tk.Tk):
             return
         path = Path(name)
         for g in self.games:
-            if g.appid in self.bundles and not g.price:
+            if g.appid in self.bundles and not g.price and not g.is_free:
                 g.price = self.t("bundle")
         try:
             if path.suffix.lower() == ".csv":
@@ -1118,10 +1136,13 @@ class App(tk.Tk):
             messagebox.showerror(self.t("error"), type(exc).__name__)
 
 
-def main() -> None:
+def main(on_ready=None) -> None:
     purge_saved_key()
     app = App()
     sys.stdout = QueueWriter(app.events)
+    if on_ready:
+        app.update_idletasks()
+        on_ready()
     app.mainloop()
 
 

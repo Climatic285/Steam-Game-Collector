@@ -1,7 +1,7 @@
-Steam Game Collector 4.2.1
+Steam Game Collector 4.2.2
 
 QUICK START
-1. On Windows x64, run SteamGameCollector-v4.2.1.exe.
+1. On Windows x64, run SteamGameCollector-v4.2.2.exe.
    For the ZIP version, install Python 3.10 or newer, extract the ZIP and run start.bat.
 2. You can search for games without a key.
 3. To mark games you own, enter your profile and Steam API key, then click Search.
@@ -33,12 +33,12 @@ Traditional Chinese, Japanese, Portuguese, Brazilian Portuguese, Turkish, Korean
 Slovak, Ukrainian. Release notes are available in Hungarian, English and Russian.
 
 DLC
+For free DLC the original price is shown as “-” when no earlier price is available.
 The base game name appears gradually next to each DLC (↳). Filtering by name or by DLC
 groups a game with its DLC.
 
 UPDATES VIA GITHUB
 You can check for updates manually in Settings.
-The EXE verifies the download. Save it under a new name, close the current app
-and run the new file. Your settings are preserved.
+v4.2.2 is the last EXE you need to download separately. Keep this launcher. When a new version is available, click Update and restart. The app verifies the package and closes the previous version once the new one starts.
 The EXE stores its cache in %LOCALAPPDATA%\SteamGameCollector\data.
 The Python version updates from the ZIP and uses the data folder next to start.bat.

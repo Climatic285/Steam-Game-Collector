@@ -1,29 +1,26 @@
 <!--hu-->
 ### Magyar
 
-Windows x64-en töltsd le és indítsd el az **.exe** fájlt. A Python már benne van.
-A **.zip** változathoz Python 3.10 vagy újabb szükséges. Kicsomagolás után indítsd el a `start.bat` fájlt.
+A v4.2.2 az utolsó külön letöltendő EXE. Most még mentsd el az új EXE-t, zárd be a régi programot, és indítsd el a v4.2.2-t.
 
-- Az Állapot oszlopban zöld keret jelöli a könyvtárban megtalált játékokat, piros a listáról hiányzókat. Ellenőrzés nélkül kérdőjel látszik.
-- Profilváltáskor a korábbi fiók késve érkező adatai már nem írják felül a jelöléseket. A raktártárgyak nem befolyásolják a könyvtár állapotát.
-- A Gyors próba kikerült a programból. Az Excel-export is jelzi a könyvtár állapotát.
+- A következő kiadásnál elég a „Frissítés és újraindítás” gomb. A program letölti és ellenőrzi a csomagot, majd ugyanazzal az indítóval újraindul.
+- Ha az új verzió nem indul el, a korábbi tovább használható. A beállítások és a helyi adatok megmaradnak.
+- Ingyenes DLC-knél az eredeti ár helyén „-” látszik, ha nincs megadva korábbi ár.
 
 <!--en-->
 ### English
 
-On Windows x64, download and run the **.exe** file. It includes Python.
-The **.zip** version requires Python 3.10 or newer. Extract it and run `start.bat`.
+v4.2.2 is the last EXE you need to download separately. Save the new EXE, close the old app and launch v4.2.2 once.
 
-- The Status column has a green border for games in the returned library and a red one for games absent from it. A question mark means unverified.
-- Switching profiles now ignores late results from previous accounts. Inventory items no longer determine library ownership.
-- Removed Quick test. The Excel export now uses the same borders.
+- For future releases, click “Update and restart”. The app downloads and verifies the package, then restarts with the same launcher.
+- If startup fails, the previous version remains available. Settings and local data are preserved.
+- Free DLC shows “-” in the original price column when no earlier price is available.
 
 <!--ru-->
 ### Русский
 
-В Windows x64 скачайте и запустите файл **.exe**. Python уже включён.
-Для версии **.zip** требуется Python 3.10 или новее. Распакуйте архив и запустите `start.bat`.
+v4.2.2 — последний EXE, который нужно скачать отдельно. Сохраните новый EXE, закройте старую программу и запустите v4.2.2.
 
-- В столбце «Статус» зелёная рамка отмечает игры из полученного списка библиотеки, красная — отсутствующие в нём. Знак вопроса означает, что проверка не выполнена.
-- При смене профиля результаты предыдущего запроса игнорируются. Предметы в инвентаре больше не влияют на статус игры.
-- Убран быстрый тест. При экспорте в Excel используются те же рамки.
+- Для следующих версий нажмите «Обновить и перезапустить». Программа скачает и проверит архив, затем перезапустится с тем же файлом запуска.
+- Если новая версия не запустится, останется доступна предыдущая. Настройки и локальные данные сохранятся.
+- Для бесплатных DLC без исходной цены в соответствующем столбце отображается «-».

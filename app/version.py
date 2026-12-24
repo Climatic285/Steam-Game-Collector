@@ -1,1 +1,2 @@
-VERSION = "4.2.1"
+VERSION = "4.2.2"
+LAUNCHER_API = 1

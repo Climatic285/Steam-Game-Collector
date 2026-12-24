@@ -6,6 +6,7 @@ import sys
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "app"))
 from version import VERSION
+from release_store import validate_archive
 
 out = root / "dist" / f"SteamGameCollector-v{VERSION}.zip"
 out.parent.mkdir(exist_ok=True)
@@ -14,5 +15,7 @@ files = [*root.glob("app/*.py"), *root.glob("app/lang/*.json"), *root.glob("READ
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for f in files:
         z.write(f, f.relative_to(root).as_posix())
-Path(f"{out}.sha256").write_text(f"{hashlib.sha256(out.read_bytes()).hexdigest()}  {out.name}\n")
+raw = out.read_bytes()
+validate_archive(raw, VERSION)
+Path(f"{out}.sha256").write_text(f"{hashlib.sha256(raw).hexdigest()}  {out.name}\n", encoding="ascii", newline="\n")
 print(out)

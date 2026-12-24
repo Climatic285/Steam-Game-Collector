@@ -57,11 +57,11 @@ class SaleTab(ttk.Frame):
             self.tree.delete(*self.tree.get_children())
             for g in sorted(deals, key=lambda g: g.name.casefold()):
                 old, new = parse_price(g.original), parse_price(g.price)
-                if g.discounted:
+                if g.is_free:
                     new = 0
                 pct = f"-{round(100 - new / old * 100)}%" if old and new is not None else "-"
                 self.tree.insert("", "end", iid=str(g.appid), values=(
-                    g.name, pct, self.app.t("free") if g.discounted else g.price, g.original))
+                    g.name, pct, self.app.t("free") if g.is_free else g.price, g.original_display))
             self.tree.yview_moveto(top)
         self.after(3000, self.tick)
 
