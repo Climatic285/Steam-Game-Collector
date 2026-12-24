@@ -1,4 +1,4 @@
-Steam Game Collector 4.2.2
+Steam Game Collector 4.2.3
 
 GYORS KEZDÉS
 1. Windows x64 rendszeren indítsd el a SteamGameCollector-v4.2.2.exe fájlt.
@@ -11,8 +11,14 @@ GYORS KEZDÉS
 Színek: zöld = ingyenes, sárga = fizetős, lila = DLC.
 Az Állapot oszlopban a zöld keret azt jelenti, hogy a játék szerepel a Steam által visszaadott könyvtárban. A piros keret azt jelenti, hogy nem szerepel benne. A kérdőjel ellenőrizetlen állapotot jelöl. Egyes DLC-k és ingyenes játékok hiányozhatnak a Steam listájáról.
 Az árak óránként frissülnek, amíg a program fut.
-Fizetős játékokból és DLC-kből csak az akciósak látszanak (keresésenként kb. 1000).
-Ingyenes DLC-kből is legfeljebb kb. 1000.
+Az alaplista az akciós játékok, az akciós DLC-k és az ingyenes DLC-k első 10-10 oldalát tartalmazza.
+
+CÉLZOTT KERESÉS
+A „Név, Steam-link vagy AppID” mező gépelés közben a helyi listát szűri.
+Írd be például a Total War Empire nevet, a 10500 azonosítót vagy az áruházi linket.
+Enterrel vagy a „Keresés a Steamen” gombbal az alaplistán kívül is kereshetsz.
+A név szerinti keresés a Steam első 25 találatát ellenőrzi. DLC-hez válaszd a DLC szűrőt.
+Az Esc törli a keresést. Ha egy tétel rejtve marad, válaszd az Összes szűrőt.
 
 Új nyelv: másold az app/lang/en.json fájlt (pl. app/lang/de.json) és fordítsd le.
 
@@ -27,7 +33,10 @@ Oszlopfejre kattintva rendezhetsz, dupla kattintás megnyitja a piaci oldalt.
 INDULÁS
 A játéklista és a raktár (a mentett profillal) magától betöltődik. Az adatok helyben
 mentődnek (API-kulcs nem), így a következő indításkor azonnal látszanak, és a háttérben
-frissülnek. A saját könyvtár újraellenőrzéséhez továbbra is kulcsos Keresés kell.
+frissülnek. A kulcsot minden indítás vagy profilváltás után egyszer add meg.
+Kereséskor és ötpercenként automatikusan frissül a könyvtár. A kulcs csak a memóriában marad.
+Ha egy meglévő játék eltűnik a listából, 15 másodperc múlva újabb ellenőrzés indul.
+Hiányos válasznál a korábbi pozitív jelölések megmaradnak. A többi állapot ilyenkor kérdőjel.
 
 TÖBB FORRÁS
 A program minden támogatott játék raktárát lekéri, a listában csak a nem üresek látszanak.
@@ -35,7 +44,7 @@ A program minden támogatott játék raktárát lekéri, a listában csak a nem 
 A Forrás oszlop mutatja az eredetet; az összérték vegyes forrású lehet.
 
 VÁSÁROK ÉS NYELVEK
-Aktív szezonális vásárkor külön fül jelenik meg a lekért akciókkal (kb. 1000 játék + DLC).
+Vásárkor a külön fülön a név, kedvezmény, ár és eredeti ár fejléce rendez. Újabb kattintással megfordíthatod a sorrendet.
 A vásárok időpontjait az app/sales.py fájl tartalmazza.
 Nyelvek: magyar, angol, német, francia, spanyol, olasz, lengyel, orosz, egyszerűsített és hagyományos kínai,
 japán, portugál, brazil portugál, török, koreai, holland, cseh, szlovák, ukrán.
@@ -43,7 +52,13 @@ japán, portugál, brazil portugál, török, koreai, holland, cseh, szlovák, u
 DLC-K
 Ingyenes DLC esetén az eredeti ár helyén „-” látszik, ha nincs megadva korábbi ár.
 Az alapjáték neve a háttérben, fokozatosan jelenik meg a DLC neve mellett (↳).
-Névre szűréskor vagy a DLC-szűrőnél a játék és a DLC-i egymás alá kerülnek.
+A név szerinti keresés a legpontosabb egyezéseket teszi előre.
+
+BETÖLTÉS ÉS RENDEZÉS
+Induláskor rögtön megjelenik a mentett lista. A háttérben a program oldalanként
+legfeljebb 100 játékot kér le, és a beérkező sorokat növekvő AppID szerint illeszti be.
+Az AppID oszlopfejre kattintva megfordíthatod a sorrendet. A számláló jobb alul látható.
+A közvetlen keresés elsőbbséget kap a következő oldal lekérésével szemben.
 
 FRISSÍTÉS GITHUBRÓL
 A Beállítások fülön kézzel is kereshetsz új verziót.

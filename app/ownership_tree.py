@@ -1,9 +1,120 @@
 """Könyvtárállapot a Játékok táblázatban, a sorok típusszínétől függetlenül."""
 import tkinter as tk
+from bisect import bisect_left
+from time import perf_counter
 from tkinter import ttk
 
 OWNED_COLOR = "#13713D"
 MISSING_COLOR = "#BB2534"
+
+
+class TableRows:
+    """Keep Tk items across filters and render large changes in short batches."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        self.items = {}
+        self.visible = []
+        self.attached = set()
+        self.pending = None
+        tree.bind("<Destroy>", self.cancel, add="+")
+
+    def cancel(self, *_):
+        if self.pending is not None:
+            self.tree.after_cancel(self.pending)
+            self.pending = None
+
+    def discard(self, ids):
+        removed = self.items.keys() - ids
+        if removed:
+            self.cancel()
+            self.tree.delete(*removed)
+            self.visible = [key for key in self.visible if key not in removed]
+            self.attached.difference_update(removed)
+            for key in removed:
+                del self.items[key]
+
+    def patch_sorted(self, changes):
+        """Insert or update one page in numeric AppID order, preserving the top row."""
+        tree = self.tree
+        top = round(tree.yview()[0] * len(self.visible))
+        anchor = self.visible[top] if 0 < top < len(self.visible) else None
+        moved = False
+        for key in sorted(changes, key=int):
+            row = changes[key]
+            attached = key in self.attached
+            if row is None:
+                if attached:
+                    tree.detach(key)
+                    self.attached.remove(key)
+                    self.visible.pop(bisect_left(self.visible, int(key), key=int))
+                    moved = True
+                continue
+            values, tags = row
+            if not attached:
+                index = bisect_left(self.visible, int(key), key=int)
+                self.visible.insert(index, key)
+                self.attached.add(key)
+                if key in self.items:
+                    tree.move(key, "", index)
+                else:
+                    tree.tk.call(str(tree), "insert", "", index, "-id", key, "-values", values, "-tags", tags)
+                    self.items[key] = row
+                moved = True
+            if self.items[key] != row:
+                tree.tk.call(str(tree), "item", key, "-values", values, "-tags", tags)
+                self.items[key] = row
+        if moved and anchor in self.attached:
+            tree.yview_moveto(bisect_left(self.visible, int(anchor), key=int) / len(self.visible))
+        tree.schedule_borders()
+
+    def show(self, rows, *, reset=False):
+        tree = self.tree
+        interrupted = self.pending is not None
+        self.cancel()
+        top = 0 if reset else tree.yview()[0]
+        # set_children detaches filtered items. Reattaching them costs one Tk call.
+        ids = list(rows)
+        changes = iter((key, row) for key, row in rows.items() if self.items.get(key) != row)
+        first_fill = not self.items
+        call, widget = tree.tk.call, str(tree)
+
+        def chunk():
+            self.pending = None
+            deadline = perf_counter() + 0.015
+            for key, row in changes:
+                values, tags = row
+                if key in self.items:
+                    call(widget, "item", key, "-values", values, "-tags", tags)
+                else:
+                    call(widget, "insert", "", "end", "-id", key, "-values", values, "-tags", tags)
+                self.items[key] = row
+                if len(ids) > 400 and perf_counter() >= deadline:
+                    self.pending = tree.after(1, chunk)
+                    return
+            if not first_fill and (interrupted or self.visible != ids):
+                tree.set_children("", *ids)
+            if reset or self.visible != ids:
+                tree.yview_moveto(top)
+            self.visible = ids
+            self.attached = set(ids)
+            if hasattr(tree, "schedule_borders"):
+                tree.schedule_borders()
+
+        chunk()
+
+
+def sort_missing_last(items, key, reverse=False):
+    """Sort numeric values without moving unknown prices ahead of real ones."""
+    known, unknown = [], []
+    for item in items:
+        value = key(item)
+        if value is None:
+            unknown.append(item)
+        else:
+            known.append((value, item))
+    known.sort(key=lambda pair: pair[0], reverse=reverse)
+    return [item for _, item in known] + unknown
 
 
 class OwnershipTree(ttk.Treeview):

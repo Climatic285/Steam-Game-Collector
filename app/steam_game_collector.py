@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from tkinter import filedialog, font, messagebox, ttk
-from ownership_tree import OwnershipTree, OWNED_COLOR, MISSING_COLOR
+from ownership_tree import OwnershipTree, TableRows, sort_missing_last, OWNED_COLOR, MISSING_COLOR
 
 try:
     import requests
@@ -73,6 +73,28 @@ class CollectorError(Exception):
     """Felhasználónak szóló, magyar nyelvű hiba."""
 
 
+class KeyRejected(CollectorError):
+    """Do not retry a refused Web API key automatically."""
+
+
+LIBRARY_INTERVAL = 5 * 60 * 1000
+LIBRARY_RETRY = 60 * 1000
+LIBRARY_CONFIRM = 15 * 1000
+
+
+class Library(set):
+    """Only positive entries can be trusted after a restart or an API failure."""
+
+    def __init__(self, ids, *, verified=True, pending=(), steamid=None):
+        super().__init__(ids)
+        self.verified = verified
+        self.pending = set(pending) - self
+        self.steamid = steamid
+
+    def cached(self):
+        return Library(self, verified=False, pending=self.pending, steamid=self.steamid)
+
+
 @dataclass
 class Game:
     appid: int
@@ -122,21 +144,34 @@ def purge_saved_key() -> None:
 
 # ---------------------------------------------------------------- Hálózat
 
-_lock = threading.Lock()
+_slots = threading.Condition()
 _next_slot = 0.0
+_priority_waiters = 0
 
 
-def throttle(penalty: float = 0) -> None:
-    """Közös ütemező a szálaknak. 'penalty': 429 után mindenki ennyit vár."""
-    global _next_slot
-    with _lock:
-        now = time.monotonic()
+def throttle(penalty: float = 0, *, priority=False) -> None:
+    """Reserve the next available Steam search slot for a user query before paging."""
+    global _next_slot, _priority_waiters
+    with _slots:
         if penalty:
-            _next_slot = max(_next_slot, now + penalty)
+            _next_slot = max(_next_slot, time.monotonic() + penalty)
+            _slots.notify_all()
             return
-        slot = max(_next_slot, now)
-        _next_slot = slot + INTERVAL
-    time.sleep(slot - now)
+        if priority:
+            _priority_waiters += 1
+        try:
+            while True:
+                left = _next_slot - time.monotonic()
+                if left <= 0 and (priority or not _priority_waiters):
+                    _next_slot = time.monotonic() + INTERVAL
+                    return
+                if priority and left > INTERVAL + 1:
+                    raise CollectorError("lookup_error")  # respect a Steam rate limit
+                _slots.wait(timeout=left if left > 0 else None)
+        finally:
+            if priority:
+                _priority_waiters -= 1
+                _slots.notify_all()
 
 def request_json(session: requests.Session, url: str, params: dict, what: str) -> dict:
     """GET kérés újrapróbálkozással. A hibaüzenetbe SOHA nem kerül URL (benne lehet a kulcs)."""
@@ -148,7 +183,7 @@ def request_json(session: requests.Session, url: str, params: dict, what: str) -
                 throttle()
             resp = session.get(url, params=params, timeout=30)
             if resp.status_code in (401, 403) and "key" in params:
-                raise CollectorError("A Steam elutasította az API-kulcsot. "
+                raise KeyRejected("A Steam elutasította az API-kulcsot. "
                                      "Ellenőrizd a kulcsot, és add meg újra.")
             if resp.status_code == 429:
                 reason, wait = "túl sok kérés (429)", 60 * attempt
@@ -201,9 +236,9 @@ def resolve_steamid(session, key: str, profile: str) -> str:
 
 
 def get_owned(session, key: str, steamid: str) -> set[int]:
-    params = {"key": key, "steamid": steamid, "format": "json",
-              "include_appinfo": 1, "include_played_free_games": 1,
-              "include_free_sub": 1, "skip_unvetted_apps": "false"}
+    query = {"steamid": steamid, "include_appinfo": False, "include_played_free_games": True,
+             "include_free_sub": True, "skip_unvetted_apps": False}
+    params = {"key": key, "input_json": json.dumps(query), "format": "json"}
     data = request_json(session, f"{API_URL}/IPlayerService/GetOwnedGames/v1/",
                         params, "Könyvtár lekérése")
     response = data.get("response")
@@ -214,12 +249,13 @@ def get_owned(session, key: str, steamid: str) -> set[int]:
             "Steam: Profil > Profil szerkesztése > Adatvédelmi beállítások > "
             "„Játékadatok”: Nyilvános.")
     try:
-        ids = {int(g["appid"]) for g in games}
-        if any(appid <= 0 for appid in ids) or int(response.get("game_count", len(games))) != len(ids):
+        ids = {g["appid"] for g in games}
+        if (any(type(i) is not int or i <= 0 for i in ids) or len(ids) != len(games)
+                or type(response.get("game_count")) is not int or response["game_count"] != len(ids)):
             raise ValueError
     except (ValueError, KeyError, TypeError):
         raise CollectorError("A Steam hiányos könyvtárat küldött. Próbáld újra később.") from None
-    return ids
+    return Library(ids, steamid=steamid)
 
 
 # ---------------------------------------------------------------- Áruházi keresés
@@ -258,12 +294,82 @@ def parse_rows(html: str, discounted: bool, free: bool = True, dlc: bool = False
             continue
         now = row.select_one(".discount_final_price")
         old = row.select_one(".discount_original_price")
-        games.append(Game(int(appid), name, release, discounted and free,
-                          "dlc" if dlc else "free" if free else "paid",
-                          "" if free or not now else now.get_text(strip=True),
-                          old.get_text(strip=True) if old else "",
-                          dlc and (free or (price is not None and price.get("data-price-final") == "0"))))
+        zero = free or (price is not None and price.get("data-price-final") == "0")
+        games.append(Game(int(appid), name, release, zero and (discounted or old is not None),
+                          "dlc" if dlc else "free" if zero else "paid",
+                          "" if zero or not now else now.get_text(strip=True),
+                          old.get_text(strip=True) if old else "", dlc and zero))
     return games, len(rows)
+
+
+STORE_LINK = re.compile(r"(?:https?://)?store\.steampowered\.com/app/([0-9]{1,10})(?:[/?#].*)?", re.I)
+
+
+def app_number(text):
+    match = STORE_LINK.fullmatch(text)
+    if match:
+        return int(match[1])
+    return int(text) if re.fullmatch(r"[0-9]{1,10}", text) else None
+
+
+def search_text(text):
+    return re.sub(r"[\W_]+", " ", text.casefold()).strip()
+
+
+def title_rank(name, phrase, words):
+    if name == phrase:
+        return 0
+    if name.startswith(phrase):
+        return 1
+    if phrase in name:
+        return 2
+    if all(word in name for word in words):
+        return 3
+    return None
+
+
+def store_lookup(session, query, dlc=False):
+    """Direct lookup is independent of the limited default sale list and the profile."""
+    appid = app_number(query)
+    if appid is not None:
+        params = {"appids": appid, "cc": "HU", "l": "english"}
+        response = session.get("https://store.steampowered.com/api/appdetails", params=params, timeout=12)
+        response.raise_for_status()
+        item = response.json()[str(appid)]
+        if not item["success"]:
+            return []
+        data = item["data"]
+        if int(data["steam_appid"]) != appid or data.get("type") not in ("game", "dlc"):
+            return []
+        date_info = data.get("release_date") or {}
+        released = parse_release(date_info.get("date", ""))
+        if date_info.get("coming_soon") or released is None or NOT_FULL_GAME.search(data["name"]):
+            return []
+        price = data.get("price_overview") or {}
+        free = bool(data.get("is_free")) or price.get("final") == 0
+        dlc = data["type"] == "dlc"
+        original = price.get("initial_formatted", "") if price.get("discount_percent") else ""
+        return [Game(appid, data["name"], released, free and bool(original),
+                     "dlc" if dlc else "free" if free else "paid",
+                     "" if free else price.get("final_formatted", ""), original, free and dlc)]
+    # Never follow arbitrary links or send a profile/API key to the search endpoint.
+    if (not search_text(query) or len(query) > 160 or "://" in query or "/" in query
+            or re.fullmatch(r"[a-fA-F0-9]{32}|[0-9]{11,}", query)):
+        raise ValueError("lookup_invalid")
+    params = {"term": query, "query": "", "category1": 21 if dlc else 998, "infinite": 1,
+              "start": 0, "count": 25, "l": "english", "cc": "HU", "ndl": 1}
+    throttle(priority=True)
+    response = session.get(SEARCH_URL, params=params, timeout=12)
+    if response.status_code == 429:
+        throttle(60)
+    response.raise_for_status()
+    data = response.json()
+    if data["success"] != 1 or not isinstance(data["results_html"], str):
+        raise CollectorError("lookup_error")
+    games, _ = parse_rows(data["results_html"], False, free=False, dlc=dlc)
+    phrase = search_text(query)
+    words = phrase.split()
+    return [g for g in games if g.name and title_rank(search_text(g.name), phrase, words) is not None]
 
 
 def search_free(session, discounted: bool, found: dict[int, Game], max_pages: int | None,
@@ -287,8 +393,6 @@ def search_free(session, discounted: bool, found: dict[int, Game], max_pages: in
         if data.get("success") != 1 or not isinstance(html, str) or not isinstance(total, int):
             raise CollectorError("A Steam kereső váratlan formátumban válaszolt.")
         games, rows = parse_rows(html, discounted, free, dlc)
-        if PROGRESS:
-            PROGRESS(games)
         if rows == 0 and start < total:
             raise CollectorError("A lapozás idő előtt üres oldalt adott.")
         return games, rows, total
@@ -301,6 +405,9 @@ def search_free(session, discounted: bool, found: dict[int, Game], max_pages: in
                 game.original = game.original or old.original
                 game.free_dlc = game.free_dlc or old.free_dlc
             found[game.appid] = game
+        # Publish only after merging the page, so preview and final prices agree.
+        if PROGRESS and games:
+            PROGRESS(games)
 
     # az első oldalból derül ki a találatok száma és a tényleges oldalméret
     games, step, total = fetch(0)
@@ -350,7 +457,12 @@ KIND_COLORS = {"free": "#C6EFCE", "paid": "#FFEB9C", "dlc": "#E4CCFF"}
 def status_of(game: Game, owned: set[int] | None) -> str:
     if owned is not None and game.appid in owned:
         return OWNED
-    if owned is None or not game.name:
+    if not owned or not game.name:
+        return UNKNOWN
+    if isinstance(owned, Library) and (not owned.verified or game.appid in owned.pending):
+        return UNKNOWN
+    # GetOwnedGames may omit unplayed free games and individual DLC licences.
+    if game.kind == "dlc" or (game.kind == "free" and not game.discounted):
         return UNKNOWN
     return MISSING
 
@@ -390,7 +502,7 @@ def build_workbook(games: list[Game], owned: set[int] | None, result: str) -> Wo
         ("KORLÁTOK", None),
         ("Nem teljes lista", "Csak az aktuális keresési találatokból dolgozik; nem talál meg "
                              "minden valaha ingyenessé tett játékot."),
-        ("Ingyenes (F2P)", "A soha el nem indított F2P játék „Nincs meg” lehet."),
+        ("Ingyenes játékok és DLC-k", "A könyvtárból kimaradó ingyenes játékok és DLC-k állapota bizonytalan."),
         ("Szűrt tartalom", "A bejelentkezés nélkül rejtett (pl. felnőtt vagy régiózárolt) "
                            "játékok hiányozhatnak."),
         ("Szerkesztés", "Az exportálás felülírja a kiválasztott fájlt."),
@@ -478,8 +590,6 @@ def search_all(fresh: bool):
     cached = None if fresh else load_cache()
     if cached:
         found.update(cached)
-        if PROGRESS:
-            PROGRESS(list(cached.values()))
     # (csak akció, oldalkorlát, ingyenes, DLC)
     jobs = [(True, None, True, False), (True, PAID_PAGES, False, False),
             (True, PAID_PAGES, False, True), (False, PAID_PAGES, True, True)]
@@ -495,13 +605,13 @@ def search_all(fresh: bool):
         raise CollectorError("Egyetlen játékot sem sikerült lekérni.")
     if not cached and not problems:
         save_cache({k: g for k, g in found.items() if g.kind == "free"})
-    games = sorted(found.values(), key=lambda g: (g.name.casefold(), g.appid))
+    games = [found[i] for i in sorted(found)]
     return games, not problems
 
 
 def fetch_owned(key: str, profile: str) -> set[int]:
-    session = requests.Session()
-    return get_owned(session, key, resolve_steamid(session, key, profile))
+    with requests.Session() as session:
+        return get_owned(session, key, resolve_steamid(session, key, profile))
 
 
 # ---------------------------------------------------------------- Ablak
@@ -516,7 +626,7 @@ class QueueWriter:
 
 
 from version import VERSION
-from updater import Updater, ChangelogTab
+from updater import Updater, ChangelogTab, display_version
 DEVELOPER = "-"   # ide írd a nevedet
 LANGS = {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in (BASE_DIR / "lang").glob("*.json")}
 
@@ -558,7 +668,7 @@ def dlc_parent(session, appid: int):
 
 
 class App(tk.Tk):
-    COLUMNS = (("name", 340), ("type", 80), ("price", 190), ("original", 90),
+    COLUMNS = (("appid", 78), ("name", 340), ("type", 80), ("price", 112), ("original", 90),
                ("status", 100), ("release", 100))
     FILTERS = ("all", "free", "paid", "dlc", "owned", "missing")
 
@@ -568,7 +678,7 @@ class App(tk.Tk):
             self.withdraw()
         if FROZEN:
             self.iconbitmap(default=str(BUNDLE / "collector.ico"))
-        self.title(f"Steam Game Collector {VERSION}")
+        self.title(f"Steam Game Collector {display_version(VERSION)}")
         self.geometry("980x640")
         self.events = queue.Queue()
         self.cfg = load_config()
@@ -577,9 +687,28 @@ class App(tk.Tk):
         self.profile = tk.StringVar(value=self.cfg.get("profile", ""))
         self.fresh = tk.BooleanVar()
         self.library_request = 0
+        self.library_key = ""
+        self.library_running = False
+        self.library_timer = None
+        self.library_state = ""
+        self.library_time = ""
+        self.library_message = tk.StringVar()
         self.status, self.chosen = tk.StringVar(), 0
         self.sort = None
-        self.search.trace_add("write", lambda *_: self.refresh())
+        self.search_timer = None
+        self.lookup_request = 0
+        self.lookup_active = False
+        self.lookup_queue = None
+        self.lookup_state = ""
+        self.extra_games = {}
+        self.name_index = {}
+        self.game_revision = 0
+        self.by_id = {}
+        self.indexed_games = self.games
+        self.priority_ids = set()
+        self.count_text = tk.StringVar()
+        self.progress_ids = None
+        self.search.trace_add("write", self.filter_changed)
         self.updater = Updater(self)
         self.inventory = Inventory(offline_test=offline_test)
         if not self.profile.get():
@@ -591,10 +720,10 @@ class App(tk.Tk):
         self.inv_apps, self.inv_seen = set(), -1
         self.profile.trace_add("write", self.profile_changed)
         self.build()
-        self.after(100, self.poll)
+        self.after(50, self.poll)
         self.after(3_600_000, self.hourly)
         global PROGRESS
-        PROGRESS = lambda games: self.events.put(("partial", games))
+        PROGRESS = self.preview_games
         self.bundles, self.checked = set(), set()
         try:
             self.parents = {int(k): v for k, v in json.loads(DLC_CACHE.read_text(encoding="utf-8")).items()}
@@ -640,11 +769,12 @@ class App(tk.Tk):
         done = sum(k in inv.prices for k in keys)
         if done < len(keys):
             tasks[self.t("price")] = (done, len(keys))
-        for label, wanted, checked in (
-                ("DLC", lambda g: g.kind == "dlc", self.dlc_checked),
-                (self.t("paid"), lambda g: not g.is_free and not g.price, self.checked)):
-            ids = [g.appid for g in self.games if wanted(g)]
-            done = sum(i in checked for i in ids)
+        if self.progress_ids is None:
+            self.progress_ids = ({g.appid for g in self.games if g.kind == "dlc"},
+                                 {g.appid for g in self.games if not g.price and not g.is_free})
+        for label, ids, checked in (("DLC", self.progress_ids[0], self.dlc_checked),
+                                    (self.t("paid"), self.progress_ids[1], self.checked)):
+            done = len(ids & checked)
             if done < len(ids):
                 tasks[label] = (done, len(ids))
         return tasks
@@ -716,7 +846,7 @@ class App(tk.Tk):
             if u.state == "up_new" and u.newer():
                 u.dialog()
             elif u.manual:
-                messagebox.showinfo(self.t("updates"), self.t(u.state))
+                messagebox.showinfo(self.t("updates"), u.version_info(self.t) + "\n\n" + self.t(u.state))
         self.after(500, self.update_watch)
 
     def startup(self):
@@ -725,6 +855,12 @@ class App(tk.Tk):
         self.after(500, self.update_watch)
         """Induláskor minden betöltődik; mentett adat nélkül töltőképernyő takarja az ablakot."""
         cached = self.load_games_cache()
+        if not cached:
+            local = load_cache()
+            if local:
+                self.games = [local[i] for i in sorted(local)]
+                self.catalog_changed()
+                cached = True
         self.refresh()
         self.run_job(False)
         profile = self.profile.get().strip()
@@ -757,6 +893,11 @@ class App(tk.Tk):
     def profile_changed(self, *_):
         # Egy régebbi kérés akkor sem érvényes, ha közben visszaváltunk a profilra.
         self.library_request += 1
+        self.cancel_library_timer()
+        self.library_key = ""
+        self.library_running = False
+        self.library_time = ""
+        self.library_label("")
         self.inv_apps, self.inv_seen = set(), -1
         if self.owned is not None:
             self.owned = None
@@ -775,7 +916,13 @@ class App(tk.Tk):
             profile = self.profile.get().strip()
             owned = d["owned"] if profile and d["profile"] == profile else None
             self.games, self.updated = games, d["updated"]
-            self.owned = None if owned is None else set(owned)
+            self.catalog_changed()
+            self.owned = None
+            if isinstance(owned, list) and owned and all(type(i) is int and i > 0 for i in owned):
+                self.owned = Library(owned, verified=False, steamid=d.get("library_steamid"),
+                                     pending=d.get("library_pending", []))
+                self.library_time = d.get("library_time", "")
+                self.library_label("lib_cached")
         except (OSError, ValueError, KeyError, TypeError):
             return False
         return bool(self.games)
@@ -786,7 +933,10 @@ class App(tk.Tk):
         try:
             GAMES_CACHE.write_text(json.dumps({
                 "games": rows, "updated": self.updated, "profile": self.profile.get().strip(),
-                "owned": None if self.owned is None else list(self.owned)}), encoding="utf-8")
+                "owned": None if self.owned is None else list(self.owned),
+                "library_steamid": getattr(self.owned, "steamid", None),
+                "library_pending": list(getattr(self.owned, "pending", ())),
+                "library_time": self.library_time}), encoding="utf-8")
         except OSError:
             pass
 
@@ -814,7 +964,10 @@ class App(tk.Tk):
         style.map("TCombobox", fieldbackground=[("readonly", field)], foreground=[("readonly", fg)])
         self.configure(background=bg)
 
-        ttk.Label(self, textvariable=self.status, padding=8).pack(side="bottom", fill="x")
+        status_bar = ttk.Frame(self)
+        status_bar.pack(side="bottom", fill="x")
+        ttk.Label(status_bar, textvariable=self.count_text, padding=8).pack(side="right")
+        ttk.Label(status_bar, textvariable=self.status, padding=8).pack(side="left", fill="x", expand=True)
         book = ttk.Notebook(self)
         book.pack(fill="both", expand=True)
         games, settings = ttk.Frame(book, padding=8), ttk.Frame(book, padding=16)
@@ -836,29 +989,40 @@ class App(tk.Tk):
             entry.bind("<Return>", lambda e: self.start())
         ttk.Button(top, text=self.t("get_key"), command=lambda: webbrowser.open(KEY_URL)).grid(row=1, column=2)
         ttk.Checkbutton(top, text=self.t("fresh"), variable=self.fresh).grid(row=2, column=0, sticky="w")
+        self.library_label(self.library_state)
+        ttk.Label(top, textvariable=self.library_message, wraplength=545).grid(row=2, column=1, sticky="w", padx=6)
         ttk.Button(top, text=self.t("search"), command=self.start).grid(row=2, column=2)
 
         ttk.Label(games, text=self.t("hint"), wraplength=920).pack(anchor="w", pady=(4, 0))
         bar = ttk.Frame(games, padding=(0, 8))
         bar.pack(fill="x")
-        ttk.Label(bar, text=self.t("filter")).pack(side="left")
-        ttk.Entry(bar, textvariable=self.search, width=28).pack(side="left", padx=6)
-        self.combo = ttk.Combobox(bar, state="readonly", values=[self.t(f) for f in self.FILTERS])
+        ttk.Label(bar, text=self.t("lookup_label")).pack(side="left")
+        self.search_entry = ttk.Entry(bar, textvariable=self.search, width=25)
+        self.search_entry.pack(side="left", padx=6, fill="x", expand=True)
+        self.search_entry.bind("<Return>", lambda e: self.find_game())
+        self.search_entry.bind("<Escape>", lambda e: self.search.set(""))
+        self.lookup_button = ttk.Button(bar, text=self.t("lookup"), command=self.find_game)
+        self.lookup_button.pack(side="left", padx=(0, 6))
+        self.combo = ttk.Combobox(bar, state="readonly", width=16, values=[self.t(f) for f in self.FILTERS])
         self.combo.current(self.chosen)
         self.combo.pack(side="left")
-        self.combo.bind("<<ComboboxSelected>>", lambda e: self.refresh())
-        ttk.Button(bar, text=self.t("export"), command=self.export).pack(side="right")
+        self.combo.bind("<<ComboboxSelected>>", lambda e: self.refresh(reset=True))
+        ttk.Button(bar, text=self.t("export"), command=self.export).pack(side="right", padx=(6, 0))
+        self.lookup_info = ttk.Label(games, anchor="w", wraplength=900)
+        self.lookup_info.pack(fill="x", pady=(0, 4))
 
         face = font.nametofont("TkDefaultFont")
         style.configure("Games.Treeview", rowheight=max(26, face.metrics("linespace") + 10))
         self.tree = OwnershipTree(games, columns=[c for c, _ in self.COLUMNS], show="headings",
                                   style="Games.Treeview", owned=self.t("owned"), missing=self.t("missing"),
                                   open_game=self.open_game)
+        self.rows = TableRows(self.tree)
         for column, width in self.COLUMNS:
-            width = max(width, face.measure(self.t(column)) + 18)
+            label = "AppID" if column == "appid" else self.t(column)
+            width = max(width, face.measure(label) + 22)
             if column == "status":
                 width = max(width, face.measure(self.t("owned")) + 28, face.measure(self.t("missing")) + 28)
-            self.tree.heading(column, text=self.t(column), command=lambda c=column: self.sort_by(c))
+            self.tree.heading(column, text=label, command=lambda c=column: self.sort_by(c))
             self.tree.column(column, width=width, minwidth=width if column == "status" else 24,
                              anchor="center" if column == "status" else "w", stretch=column == "name")
         for kind, color in KIND_COLORS.items():
@@ -892,11 +1056,15 @@ class App(tk.Tk):
                 ("changelog", lambda: book.select(len(book.tabs()) - 2))):
             ttk.Button(box_u, text=self.t(label), command=command).pack(anchor="w", pady=2)
 
+        last_version = None
+
         def show_update():
+            nonlocal last_version
             if info.winfo_exists():
                 u = self.updater
-                info.configure(text=f"{self.t('up_now_ver')}: {VERSION}\n{self.t('up_latest')}: "
-                               f"{u.latest['tag_name'] if u.latest else '-'}\n{self.t(u.state) if u.state else ''}")
+                if last_version != u.version:
+                    last_version = u.version
+                    info.configure(text=u.version_info(self.t) + (f"\n{self.t(u.state)}" if u.state else ""))
                 self.after(500, show_update)
         show_update()
         heading("theme")
@@ -911,7 +1079,7 @@ class App(tk.Tk):
         box.pack(anchor="w")
         box.bind("<<ComboboxSelected>>", lambda e: self.set_option("language", codes[box.current()]))
         heading("info")
-        ttk.Label(settings, text=f"Steam Game Collector\n{self.t('version')}: {VERSION}\n"
+        ttk.Label(settings, text=f"Steam Game Collector\n{self.t('version')}: {display_version(VERSION)}\n"
                   f"{self.t('developer')}: {DEVELOPER}\n{self.t('desc')}").pack(anchor="w")
         info_actions = ttk.Frame(settings)
         info_actions.pack(anchor="w", pady=8)
@@ -931,30 +1099,154 @@ class App(tk.Tk):
             text = self.t("ready")
         self.status.set(text + (f"  |  {self.t('stale')}" if self.stale else ""))
 
-    def start(self):
+    def submit_library(self):
         profile, key = self.profile.get().strip(), self.key.get().strip()
         try:
             if key:
                 parse_profile(profile)
         except CollectorError:
-            return messagebox.showerror(self.t("error"), self.t("bad_profile"))
+            messagebox.showerror(self.t("error"), self.t("bad_profile"))
+            return False
         if key and not re.fullmatch(r"[0-9A-Fa-f]{32}", key):
-            return messagebox.showerror(self.t("error"), self.t("bad_key"))
+            messagebox.showerror(self.t("error"), self.t("bad_key"))
+            return False
         self.key.set("")
         self.remember_profile(profile)
-        if key:
-            self.library_request += 1
-            threading.Thread(target=self.owned_only, args=(key, profile, self.library_request), daemon=True).start()
-        if not self.busy:
+        self.request_library(key)
+        return True
+
+    def start(self):
+        if self.search.get().strip():
+            self.find_game()
+        elif self.submit_library() and not self.busy:
             self.run_job(self.fresh.get())
+
+    def filter_changed(self, *_):
+        self.lookup_request += 1
+        self.lookup_queue = None
+        self.lookup_state = ""
+        self.sort = None
+        if self.search_timer is not None:
+            self.after_cancel(self.search_timer)
+        if len(self.games) > 400:
+            self.lookup_button.configure(state="normal")
+            self.lookup_info.configure(text="")
+            self.search_timer = self.after(35, self.refresh, True)
+        else:
+            self.refresh(reset=True)
+
+    def find_game(self):
+        query = self.search.get().strip()
+        if not query:
+            self.search_entry.focus_set()
+            self.lookup_info.configure(text=self.t("lookup_invalid"))
+            return
+        if self.lookup_state == "lookup_busy" or not self.submit_library():
+            return
+        self.lookup_request += 1
+        self.lookup_state = "lookup_busy"
+        self.lookup_queue = (self.lookup_request, query, self.FILTERS[self.combo.current()] == "dlc")
+        self.sort = None
+        self.start_lookup()
+        self.refresh(reset=True)
+
+    def start_lookup(self):
+        # Only the last query waits behind an in-flight request.
+        if not self.lookup_active and self.lookup_queue:
+            args, self.lookup_queue = self.lookup_queue, None
+            self.lookup_active = True
+            threading.Thread(target=self.lookup_worker, args=args, daemon=True).start()
+
+    def lookup_worker(self, request, query, dlc):
+        try:
+            with requests.Session() as session:
+                games = store_lookup(session, query, dlc)
+            state = "lookup_found" if games else "lookup_empty"
+        except (CollectorError, requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as exc:
+            games = []
+            state = "lookup_invalid" if str(exc) == "lookup_invalid" else "lookup_error"
+        self.events.put(("lookup", (request, games, state)))
+
+    def library_label(self, state):
+        self.library_state = state
+        text = self.t(state) if state else ""
+        if self.library_time and state in ("lib_ok", "lib_cached"):
+            text = f"{text} · {self.library_time}"
+        self.library_message.set(text)
+
+    def cancel_library_timer(self):
+        if self.library_timer is not None:
+            self.after_cancel(self.library_timer)
+            self.library_timer = None
+
+    def request_library(self, key=""):
+        profile = self.profile.get().strip()
+        if key and key != self.library_key:
+            self.library_key = key
+            self.library_running = False
+        if not profile or not self.library_key or self.library_running:
+            return
+        self.cancel_library_timer()
+        self.library_request += 1
+        self.library_running = True
+        self.library_label("lib_checking")
+        threading.Thread(target=self.owned_only, args=(self.library_key, profile, self.library_request),
+                         daemon=True).start()
 
     def owned_only(self, key, profile, request):
         try:
             self.events.put(("owned", (request, fetch_owned(key, profile))))
+        except KeyRejected:
+            self.events.put(("owned_denied", (request, None)))
         except CollectorError as exc:
             self.events.put(("owned_error", (request, str(exc))))
         except Exception as exc:
             self.events.put(("owned_error", (request, type(exc).__name__)))
+
+    def library_result(self, kind, value):
+        request, data = value
+        if request != self.library_request:
+            return
+        self.library_running = False
+        self.cancel_library_timer()
+        previous = self.owned
+        if kind == "owned" and data:
+            steamid = getattr(data, "steamid", None)
+            previous_id = getattr(previous, "steamid", None)
+            if previous_id and steamid and previous_id != steamid:
+                previous = None
+            # A previously confirmed title has to be absent in two complete
+            # responses before we display a negative result for it.
+            pending = set(previous or ()) - data
+            self.owned = Library(data, pending=pending, steamid=steamid)
+            self.library_time = datetime.now().strftime("%Y.%m.%d. %H:%M")
+            self.library_label("lib_confirm" if pending else "lib_ok")
+            delay = LIBRARY_CONFIRM if pending else LIBRARY_INTERVAL
+            self.save_games_cache()
+        else:
+            if previous is not None:
+                self.owned = previous.cached() if isinstance(previous, Library) else Library(previous, verified=False)
+            delay = LIBRARY_RETRY
+            if kind == "owned_denied":
+                self.library_key = ""
+                self.library_label("lib_denied")
+            else:
+                self.library_label("lib_retry")
+        if self.library_key:
+            self.library_timer = self.after(delay, self.request_library)
+        if (previous is None or self.owned is None or
+                getattr(previous, "verified", True) != self.owned.verified):
+            self.refresh()
+        else:
+            affected = ((previous ^ self.owned) | getattr(previous, "pending", set()) | self.owned.pending)
+            changed = {i: self.by_id[i] for i in affected if i in self.by_id}
+            if changed:
+                self.refresh(changed=changed)
+
+    def destroy(self):
+        self.library_key = ""
+        self.cancel_library_timer()
+        super().destroy()
 
     def hourly(self):
         if self.games and not self.busy:
@@ -963,8 +1255,13 @@ class App(tk.Tk):
 
     def run_job(self, fresh):
         self.busy = True
+        self.priority_ids.clear()
         self.show_status()
         threading.Thread(target=self.work, args=(fresh,), daemon=True).start()
+
+    def preview_games(self, games):
+        for start in range(0, len(games), PAGE_SIZE):
+            self.events.put(("partial", games[start:start + PAGE_SIZE]))
 
     def work(self, fresh):
         try:
@@ -976,6 +1273,7 @@ class App(tk.Tk):
 
     def poll(self):
         new = {}
+        self.index_games()
         if self.inventory.version != self.inv_seen:
             self.inv_seen = self.inventory.version
             names = {v[0]: n for n, v in GAMES.items() if v[0] != 753}
@@ -984,119 +1282,218 @@ class App(tk.Tk):
                     and profile and profile == self.inventory.profile}
             if apps != self.inv_apps:
                 self.inv_apps = apps
-                for a in apps:
+                for a in apps - self.by_id.keys():
                     new[a] = Game(a, names[a], "", kind="paid" if a == 252490 else "free")
-        while not self.events.empty():
-            kind, value = self.events.get()
-            if kind in ("owned", "owned_error"):
-                request, data = value
-                if request != self.library_request:
+        # A requested title must not wait behind page rendering or a cache write.
+        events = []
+        while True:
+            try:
+                events.append(self.events.get_nowait())
+            except queue.Empty:
+                break
+        for kind, value in sorted(events, key=lambda event: event[0] != "lookup"):
+            if kind == "lookup":
+                request, results, state = value
+                self.lookup_active = False
+                self.start_lookup()
+                if request != self.lookup_request:
                     continue
-                self.owned = data if kind == "owned" else None
-                self.save_games_cache()
-                self.refresh()
-                if kind == "owned_error":
-                    messagebox.showerror(self.t("error"), data)
-                continue
-            if kind == "parent":
+                self.lookup_state = state
+                if results:
+                    hits = {g.appid: g for g in results}
+                    self.extra_games.update(hits)
+                    self.priority_ids.update(hits)
+                    self.merge(hits, reset=True)
+                else:
+                    self.refresh(reset=True)
+            elif kind in ("owned", "owned_error", "owned_denied"):
+                self.library_result(kind, value)
+            elif kind == "parent":
                 appid, base = value
                 self.parents[appid] = base
-                game = next((g for g in self.games if g.appid == appid), None)
-                if game and self.tree.exists(str(appid)):
-                    self.tree.set(str(appid), "name", self.display_name(game))
+                if appid in self.by_id:
+                    self.refresh(changed={appid: self.by_id[appid]})
                 try:
                     DLC_CACHE.write_text(json.dumps(self.parents), encoding="utf-8")
                 except OSError:
                     pass
-                continue
-            if kind == "bundle":
+            elif kind == "bundle":
                 self.bundles.add(value)
-                top = self.tree.yview()[0]
-                self.refresh()
-                self.tree.yview_moveto(top)
-                continue
-            if kind == "partial":
+                if value in self.by_id:
+                    self.refresh(changed={value: self.by_id[value]})
+            elif kind == "partial":
                 new.update({g.appid: g for g in value})
-                continue
-            if new:
-                self.merge(new)
-                new = {}
-            if kind == "log":
+            elif kind == "log":
                 self.status.set(value)
-                continue
-            self.busy = False
-            if kind == "error":
-                self.stale = bool(self.games)
+            elif kind == "error":
+                self.busy = False
+                self.stale = bool(self.games or new)
                 self.show_status()
                 messagebox.showerror(self.t("error"), value)
-            else:
+            elif kind == "done":
+                self.busy = False
                 games, complete = value
                 self.stale = not complete
-                if not complete:                  # hibánál a régi adat megmarad, az új hozzáadódik
-                    games = list({g.appid: g for g in self.games + games}.values())
-                if games:
-                    self.games = games
-                    self.inv_apps, self.inv_seen = set(), -1   # a raktáras játékok vissza
+                # A failed page must never erase the rest of the saved list.
+                combined = {} if complete else {**self.by_id, **new}
+                combined.update({g.appid: g for g in games})
+                new.clear()
+                for appid, game in self.extra_games.items():
+                    if appid in self.priority_ids or appid not in combined:
+                        combined[appid] = game
+                    else:
+                        self.extra_games[appid] = combined[appid]
+                self.merge(combined, replace=True)
+                self.inv_apps, self.inv_seen = set(), -1
                 if complete:
                     self.updated = datetime.now().strftime("%Y.%m.%d. %H:%M")
                     self.save_games_cache()
-                self.refresh()
                 self.show_status()
         if new:
-            self.merge(new)
-        self.after(100, self.poll)
+            self.merge({i: g for i, g in new.items() if i not in self.priority_ids})
+        self.after(50, self.poll)
 
-    def merge(self, new):
-        games = {g.appid: g for g in self.games}
-        for appid, game in new.items():
-            if appid not in games or game.release:
-                games[appid] = game
-        self.games = list(games.values())
-        top = self.tree.yview()[0]
-        self.refresh()
-        self.tree.yview_moveto(top)
+    def index_games(self):
+        if self.indexed_games is not self.games:
+            self.by_id = {game.appid: game for game in self.games}
+            self.games = [self.by_id[i] for i in sorted(self.by_id)]
+            self.indexed_games = self.games
+            self.name_index.clear()
 
-    def refresh(self):
-        self.tree.delete(*self.tree.get_children())
+    def catalog_changed(self):
+        self.index_games()
+        self.game_revision += 1
+        self.progress_ids = None
+
+    def merge(self, new, reset=False, replace=False):
+        self.index_games()
+        changed = {i: g for i, g in new.items() if self.by_id.get(i) != g}
+        removed = self.by_id.keys() - new.keys() if replace else set()
+        if not changed and not removed:
+            if reset:
+                self.refresh(reset=True)
+            return
+        for i in removed:
+            del self.by_id[i]
+            self.name_index.pop(i, None)
+        for i, game in changed.items():
+            if i not in self.by_id or self.by_id[i].name != game.name:
+                self.name_index.pop(i, None)
+            self.by_id[i] = game
+        if removed:
+            self.rows.discard({str(i) for i in self.by_id})
+        self.games = [self.by_id[i] for i in sorted(self.by_id)]
+        self.indexed_games = self.games
+        self.game_revision += 1
+        if self.progress_ids is not None:
+            dlc, unpriced = self.progress_ids
+            for ids in (dlc, unpriced):
+                ids.difference_update(removed)
+                ids.difference_update(changed)
+            dlc.update(i for i, g in changed.items() if g.kind == "dlc")
+            unpriced.update(i for i, g in changed.items() if not g.price and not g.is_free)
+        self.refresh(reset=reset, changed=None if removed else changed)
+
+    def refresh(self, reset=False, changed=None):
+        self.index_games()
+        if self.search_timer is not None:
+            self.after_cancel(self.search_timer)
+            self.search_timer = None
+            reset = True
         self.chosen = self.combo.current()
-        wanted, text = self.FILTERS[self.chosen], self.search.get().casefold()
-        games = self.games
-        if wanted == "dlc" or text:     # az alapjáték és a DLC-i egymás alá
-            games = sorted(games, key=lambda g: (self.parents.get(g.appid, (0, g.name))[1].casefold(),
-                                                 g.kind == "dlc", g.name.casefold()))
+        wanted, text = self.FILTERS[self.chosen], self.search.get().strip()
+        appid = app_number(text)
+        phrase = search_text(text) or text.casefold()
+        words = phrase.split()
+        partial = (changed is not None and not reset and self.rows.pending is None
+                   and len(changed) <= 400)
+        if not partial:
+            self.ranks = {}
+            order, reverse = self.sort or (None if text else "appid", False)
+            for column, _ in self.COLUMNS:
+                label = "AppID" if column == "appid" else self.t(column)
+                suffix = (" ▼" if reverse else " ▲") if column == order else ""
+                self.tree.heading(column, text=label + suffix)
+        records = changed if partial else self.by_id
+        games = records.values() if partial else self.games
+        if appid is not None:
+            games = [records[appid]] if appid in records else []
+        rows = {}
+        labels = {key: self.t(key) for key in (*KIND_COLORS, "owned", "missing", "bundle")}
+        statuses = {OWNED: labels["owned"], MISSING: labels["missing"], UNKNOWN: "?"}
         for g in games:
-            state = status_of(g, self.owned)
-            if text not in self.display_name(g).casefold():
-                continue
             if wanted in KIND_COLORS and g.kind != wanted:
                 continue
+            state = status_of(g, self.owned)
             if (wanted == "owned" and state != OWNED) or (wanted == "missing" and state != MISSING):
                 continue
-            label = self.t("owned") if state == OWNED else self.t("missing") if state == MISSING else "?"
-            price = self.t("free") if g.is_free else g.price or (self.t("bundle") if g.appid in self.bundles else "-")
-            self.tree.insert("", "end", iid=str(g.appid), tags=(g.kind,), values=(
-                self.display_name(g), self.t(g.kind), price, g.original_display, label, str(g.release or "-")))
-        self.apply_sort()
-        self.tree.schedule_borders()
+            key = str(g.appid)
+            if text and appid is None:
+                title = self.name_index.get(g.appid)
+                if title is None:
+                    title = self.name_index[g.appid] = search_text(g.name)
+                rank = title_rank(title, phrase, words)
+                if rank is None and g.appid in self.parents:
+                    if title_rank(search_text(self.display_name(g)), phrase, words) is not None:
+                        rank = 4
+                if rank is None:
+                    continue
+                self.ranks[key] = (rank, g.kind == "dlc", len(title), title, g.appid)
+            price = labels["free"] if g.is_free else g.price or (labels["bundle"] if g.appid in self.bundles else "-")
+            cells = (key, self.display_name(g), labels[g.kind], price, g.original_display,
+                     statuses[state], str(g.release or "-"))
+            rows[key] = (cells, (g.kind,))
+
+        # In the default view, insert only the page's new rows at their numeric
+        # positions. For a custom order, reuse existing values for untouched rows.
+        if partial:
+            affected = {str(i) for i in changed} & self.rows.attached
+            if not rows and not affected:
+                self.update_count(len(self.rows.visible))
+                return
+            if not self.sort and not text:
+                rows.update({k: None for k in affected - rows.keys()})
+                self.rows.patch_sorted(rows)
+                self.update_count(len(self.rows.visible))
+                return
+            rows = {**{k: self.rows.items[k] for k in self.rows.visible if k not in affected}, **rows}
+        if self.sort:
+            column, reverse = self.sort
+            col = next(i for i, (name, _) in enumerate(self.COLUMNS) if name == column)
+
+            def value(item):
+                cell = item[1][0][col]
+                if column == "appid":
+                    return int(cell)
+                if column in ("price", "original"):
+                    return 0 if cell == labels["free"] else parse_price(cell)
+                return cell.casefold()
+
+            rows = dict(sort_missing_last(rows.items(), value, reverse))
+        elif text and appid is None:
+            rows = {key: rows[key] for key in sorted(rows, key=self.ranks.get)}
+        self.rows.show(rows, reset=reset)
+        self.update_count(len(rows))
+        state = self.lookup_state
+        if state == "lookup_found" and not rows:
+            state = "lookup_hidden"
+        self.lookup_info.configure(text=self.t(state) if state else
+                                   self.t("lookup_prompt") if text and not rows else "")
+        self.lookup_button.configure(state="disabled" if state == "lookup_busy" else "normal")
+
+    def update_count(self, shown):
+        total = len(self.games)
+        amount = str(total) if total == shown else f"{shown} / {total}"
+        self.count_text.set(f"{self.t('games')}: {amount}")
 
     def sort_by(self, column):
-        self.sort = (column, self.sort is not None and self.sort[0] == column and not self.sort[1])
-        self.refresh()
-
-    def apply_sort(self):
-        if not self.sort:
-            return
-        column, reverse = self.sort
-
-        def value(item):
-            text = self.tree.set(item, column)
-            if column in ("price", "original"):
-                number = 0 if text == self.t("free") else parse_price(text)
-                return ((number is None) != reverse, number or 0)
-            return (False, text.casefold())
-        items = sorted(self.tree.get_children(), key=value, reverse=reverse)
-        for index, item in enumerate(items):
-            self.tree.move(item, "", index)
+        if column == "appid":
+            searching = bool(self.search.get().strip())
+            ascending = self.sort == ("appid", False) or (self.sort is None and not searching)
+            self.sort = ("appid", ascending) if searching or ascending else None
+        else:
+            self.sort = (column, bool(self.sort and self.sort[0] == column and not self.sort[1]))
+        self.refresh(reset=True)
 
     def open_store(self, event):
         item = self.tree.identify_row(event.y)

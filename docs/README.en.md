@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.zip">Python version (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.2">Release notes and checksums</a>
+  <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.3/SteamGameCollector-v4.2.3.zip">Python version (.zip)</a> &nbsp;·&nbsp; <a href="https://github.com/Climatic285/Steam-Game-Collector/releases/tag/v4.2.3">Release notes and checksums</a>
 </p>
 
 <p align="center">
@@ -20,17 +20,22 @@
 
 ## Get started
 
-**Upgrading from v4.2.1** – Download the EXE below once, close the previous version and run the new file.
+**Windows updates** – Open the v4.2.2 launcher and click **Update and restart**. If you have v4.2.1, download the launcher below first.
 
 1. Run [SteamGameCollector-v4.2.2.exe](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.exe). No installation is required.
 2. Wait for the game list to load. You can leave both the profile and Steam API key fields blank.
-3. Enter a title in **Filter by name** or select **Free**. Double-click a game to open its Steam store page.
+3. Type a title such as `Total War Empire`, a Steam store link or an AppID such as `10500`. Press **Enter** or click **Search Steam** to search outside the local list. Select the **DLC** filter to search for DLC by title. Press **Esc** to clear the field.
+4. Click a heading in the sale tab to sort. Click again to reverse the order.
+
+The saved list opens in ascending **AppID** order. Pages of up to 100 items are added as they arrive. A counter appears at the bottom right of the **Games** tab. Direct searches take priority over background requests.
 
 ![The Games tab showing the name filter, prices and library status](games-en.png)
 
-*Example with fictional games and prices. Green rows mark free games, yellow rows mark discounted paid games and purple rows mark DLC.*
+*Example with fictional games and prices. Green rows mark free games, yellow rows mark paid games and purple rows mark DLC.*
 
-**Status** · A green **Owned** border means the game appears in the library returned by Steam. A red **Not owned** border means it is missing from that list. A **?** means the status is unverified. Some DLC and free games may be missing even if you own them.
+**Status** · Green **Owned** means Steam last confirmed the game in the library. Red **Not owned** requires a fresh, validated library response. A **?** means the result is uncertain, for example when Steam omits a free game or DLC.
+
+After you enter your profile and API key, the app checks the library on each search and every five minutes. If a previously owned title disappears, it checks again after 15 seconds. The key stays in memory only. Enter it again after restarting or switching profiles.
 
 ## When do I need an API key?
 
@@ -54,7 +59,7 @@ Inventory estimates use prices in euros from Skinport, Market.CSGO and Steam. On
 <summary><strong>Run the Python version</strong></summary>
 
 1. Install [Python](https://www.python.org/downloads/windows/) 3.10 or newer.
-2. Download and extract [SteamGameCollector-v4.2.2.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.2/SteamGameCollector-v4.2.2.zip).
+2. Download and extract [SteamGameCollector-v4.2.3.zip](https://github.com/Climatic285/Steam-Game-Collector/releases/download/v4.2.3/SteamGameCollector-v4.2.3.zip).
 3. Run `start.bat`. On the first launch, the script installs the required packages in a dedicated environment.
 
 </details>

@@ -1,4 +1,5 @@
 """Offline tests. Run with python -m unittest discover -s tests from the project root."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -13,6 +14,22 @@ from ownership_tree import OWNED_COLOR, MISSING_COLOR
 
 
 class LibraryTests(unittest.TestCase):
+    def test_api_query_and_inconsistent_snapshots(self):
+        steamid = "76561190000000001"
+        with patch.object(sgc, "request_json", return_value={"response": {
+                "game_count": 1, "games": [{"appid": 10500}]}}) as get:
+            result = sgc.get_owned(None, "test-key", steamid)
+            self.assertEqual(result.steamid, steamid)
+            query = json.loads(get.call_args.args[2]["input_json"])
+            self.assertEqual(query["steamid"], steamid)
+            self.assertTrue(query["include_played_free_games"])
+            self.assertNotIn("key", query)
+        for reply in [{"games": [{"appid": 1}]}, {"game_count": 1, "games": [{"appid": 1}]*2},
+                      {"game_count": 1, "games": [{"appid": True}]}]:
+            with patch.object(sgc, "request_json", return_value={"response": reply}):
+                with self.assertRaises(sgc.CollectorError):
+                    sgc.get_owned(None, "", steamid)
+
     def test_api_does_not_mark_everything_missing_on_failure(self):
         for response in [{}, {"games": []}, {"games": [{}]},
                          {"game_count": 2, "games": [{"appid": 33}]}]:
@@ -38,7 +55,7 @@ class LibraryTests(unittest.TestCase):
                                  (False, None, True, False)])
 
     def test_excel_cells(self):
-        games = [sgc.Game(1, "Alpha", ""), sgc.Game(2, "Beta", "")]
+        games = [sgc.Game(1, "Alpha", ""), sgc.Game(2, "Beta", "", kind="paid")]
         book = sgc.build_workbook(games, {1}, "Test")
         for row, color in [(2, OWNED_COLOR), (3, MISSING_COLOR)]:
             border = book.worksheets[1].cell(row, 4).border
@@ -63,7 +80,7 @@ class WindowTests(unittest.TestCase):
         app.geometry("1060x506+20000+20000")
         app.attributes("-alpha", 0.0)
         app.profile.set("profile-a")
-        app.games = [sgc.Game(i, f"Game {i:03d}", "") for i in range(1, 151)]
+        app.games = [sgc.Game(i, f"Game {i:03d}", "", kind="paid") for i in range(1, 151)]
         app.owned = set(range(1, 151, 2))
         app.cfg["language"] = "en"
         app.build()
@@ -145,10 +162,98 @@ class WindowTests(unittest.TestCase):
         app.inventory.all[730] = {"item": {}}
         app.inventory.version += 1
         app.poll()
-        self.assertEqual(app.tree.set("730", "status"), "Not owned")
+        self.assertEqual(app.tree.set("730", "status"), "?")
         app.profile.set("profile-a")
         app.load_games_cache()
         self.assertIsNone(app.owned)
+
+    def test_auto_refresh_and_key_lifetime(self):
+        a = self.app
+        a.profile.set("76561190000000001")
+        secret = "1a" * 16
+        a.key.set(secret)
+        a.busy = True
+        with patch.object(sgc.threading, "Thread") as thread:
+            a.start()
+            self.assertEqual(thread.call_count, 1)
+            self.assertFalse(a.key.get())
+            request = a.library_request
+            a.request_library()
+            self.assertEqual(thread.call_count, 1)
+            with patch.object(a, "after", wraps=a.after) as after:
+                a.library_result("owned", (request, {1, 3}))
+                after.assert_any_call(300000, a.request_library)
+            self.assertEqual(a.tree.set("2", "status"), "Not owned")
+            a.start()
+            self.assertEqual(thread.call_count, 2)
+            self.assertEqual(thread.call_args.kwargs["args"][0], secret)
+            a.library_result("owned", (a.library_request, {1, 2, 3}))
+            self.assertEqual(a.tree.set("2", "status"), "Owned")
+            for file in (sgc.GAMES_CACHE, sgc.CONFIG_PATH):
+                self.assertNotIn(secret, file.read_text(encoding="utf-8"))
+            a.search.set("Game 003")
+            a.find_game()
+            self.assertEqual(thread.call_count, 4)
+            stale = a.library_request
+            a.profile.set("76561190000000002")
+            self.assertFalse(a.library_key)
+            self.assertIsNone(a.library_timer)
+            a.library_result("owned", (stale, {1, 2}))
+            self.assertIsNone(a.owned)
+
+    def test_missing_title_must_be_confirmed_and_recovers(self):
+        a = self.app
+        a.library_key = "a"*32
+        ticket = a.library_request
+        a.owned = sgc.Library({1, 2})
+        a.refresh()
+        with patch.object(a, "after", wraps=a.after) as after:
+            a.library_result("owned", (ticket, {1}))
+            after.assert_any_call(15000, a.request_library)
+        self.assertEqual(a.tree.set("2", "status"), "?")
+        self.assertEqual(sgc.status_of(a.games[1], a.owned), sgc.UNKNOWN)
+        a.library_result("owned", (ticket, {1, 2}))
+        self.assertEqual(a.tree.set("2", "status"), "Owned")
+        a.library_result("owned", (ticket, {1}))
+        self.assertEqual(a.tree.set("2", "status"), "?")
+        a.library_result("owned", (ticket, {1}))
+        self.assertEqual(a.tree.set("2", "status"), "Not owned")
+
+    def test_cache_and_errors_cannot_claim_a_title_is_missing(self):
+        a = self.app
+        a.owned = {1}
+        a.save_games_cache()
+        self.assertTrue(a.load_games_cache())
+        a.refresh()
+        self.assertEqual(a.tree.set("1", "status"), "Owned")
+        self.assertEqual(a.tree.set("2", "status"), "?")
+        a.library_key = "b"*32
+        req = a.library_request
+        a.library_result("owned", (req, {1, 3}))
+        self.assertEqual(a.tree.set("2", "status"), "Not owned")
+        with patch.object(a, "after", wraps=a.after) as after:
+            a.library_result("owned_error", (req, "offline"))
+            after.assert_any_call(60000, a.request_library)
+        self.assertEqual(a.tree.set("1", "status"), "Owned")
+        self.assertEqual(a.tree.set("2", "status"), "?")
+        self.assertEqual(set(json.loads(sgc.GAMES_CACHE.read_bytes())["owned"]), {1, 3})
+        a.library_result("owned_denied", (req, None))
+        self.assertFalse(a.library_key)
+        self.assertIsNone(a.library_timer)
+
+    def test_free_and_dlc_omissions_are_unknown_in_table_and_export(self):
+        games = [sgc.Game(1, "A", ""), sgc.Game(2, "B", "", kind="dlc"),
+                 sgc.Game(3, "C", "", kind="paid")]
+        a = self.app
+        a.games = games
+        a.owned = sgc.Library({300})
+        a.refresh()
+        self.assertEqual([a.tree.set(str(i), "status") for i in (1, 2, 3)], ["?", "?", "Not owned"])
+        sheet = sgc.build_workbook(games, a.owned, "test").worksheets[1]
+        self.assertEqual([sheet.cell(i, 4).value for i in (2, 3, 4)],
+                         [sgc.UNKNOWN, sgc.UNKNOWN, sgc.MISSING])
+        a.library_result("owned", (a.library_request, {1, 2, 3, 300}))
+        self.assertTrue(all(a.tree.set(str(g.appid), "status") == "Owned" for g in games))
 
     def test_languages_and_themes(self):
         for theme in ("light", "dark"):

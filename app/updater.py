@@ -11,12 +11,18 @@ CACHE = DATA / "releases_cache.json"
 
 
 def semver(tag):
-    m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", tag or "")
+    m = re.fullmatch(r"v?([0-9]{1,6})\.([0-9]{1,6})(?:\.([0-9]{1,6}))?", tag if isinstance(tag, str) else "")
     return tuple(int(x or 0) for x in m.groups()) if m else None
 
 
+def display_version(tag):
+    numbers = semver(tag)
+    return "v" + ".".join(map(str, numbers)) if numbers else "—"
+
+
 def stable(releases):
-    good = [r for r in releases if not r.get("draft") and not r.get("prerelease") and semver(r.get("tag_name"))]
+    good = [r for r in releases if isinstance(r, dict) and not r.get("draft")
+            and not r.get("prerelease") and semver(r.get("tag_name"))]
     return sorted(good, key=lambda r: semver(r["tag_name"]), reverse=True)
 
 
@@ -49,6 +55,14 @@ class Updater:
 
     def newer(self):
         return bool(self.latest) and semver(self.latest["tag_name"]) > semver(VERSION)
+
+    def version_info(self, t, release=None):
+        release = release or self.latest
+        latest = release.get("tag_name") if release else None
+        if self.state not in ("up_new", "up_current") and latest and semver(latest) < semver(VERSION):
+            latest = None  # The release cache predates the running installation.
+        return (f"{t('up_now_ver')}: {display_version(VERSION)}\n"
+                f"{t('up_latest')}: {display_version(latest)}")
 
     def check(self, manual=False):
         if self.busy or (self.window and self.window.winfo_exists()):
@@ -159,8 +173,7 @@ class Updater:
         win.grab_set()
         package = self.asset(release)[0]
         size = f"  ({package['size'] / 1024:.0f} KB)" if package else ""
-        ttk.Label(win, padding=10, text=f"{t('up_now_ver')}: {VERSION}\n"
-                  f"{t('up_latest')}: {release['tag_name']}{size}").pack(anchor="w")
+        ttk.Label(win, padding=10, text=self.version_info(t, release) + size).pack(anchor="w")
         if FROZEN:
             ttk.Label(win, text=t("up_launcher"), wraplength=480, justify="left").pack(
                 anchor="w", padx=10, pady=(0, 8))
@@ -244,7 +257,7 @@ class ChangelogTab(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent, padding=8)
         self.app, self.up, self.seen = app, app.updater, None
-        self.list = tk.Listbox(self, width=34, exportselection=False)
+        self.list = tk.Listbox(self, width=44, exportselection=False)
         self.list.pack(side="left", fill="y")
         self.text = tk.Text(self, wrap="word", padx=10, pady=6)
         self.text.pack(side="left", fill="both", expand=True)
@@ -256,10 +269,13 @@ class ChangelogTab(ttk.Frame):
             self.seen = self.up.version
             self.list.delete(0, "end")
             for i, r in enumerate(self.up.releases):
-                marks = [self.app.t("up_latest_mark")] if i == 0 else []
+                latest = i == 0 and (self.up.state in ("up_new", "up_current")
+                                     or semver(r["tag_name"]) >= semver(VERSION))
+                marks = [self.app.t("up_latest_mark")] if latest else []
                 if semver(r["tag_name"]) == semver(VERSION):
                     marks.append(self.app.t("up_yours"))
-                self.list.insert("end", f"{'★ ' if i == 0 else ''}{r['tag_name']}  {(r.get('published_at') or '')[:10]}  {', '.join(marks)}")
+                tag = display_version(r["tag_name"])
+                self.list.insert("end", f"{'★ ' if latest else ''}{tag}  {(r.get('published_at') or '')[:10]}  {', '.join(marks)}")
             if self.up.releases:
                 self.list.selection_set(0)
             self.show()
@@ -270,5 +286,5 @@ class ChangelogTab(ttk.Frame):
         body = notes(self.up.releases[pick[0]], self.app.lang_code()) if pick else self.app.t(self.up.state or "up_none")
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
-        self.text.insert("1.0", f"{self.app.t('up_now_ver')}: {VERSION}\n\n{body}")
+        self.text.insert("1.0", self.up.version_info(self.app.t) + "\n\n" + body)
         self.text.configure(state="disabled")

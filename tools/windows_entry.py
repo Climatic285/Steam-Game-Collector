@@ -69,7 +69,7 @@ def smoke_test(folder):
             {"name": name}, {"name": name + ".sha256"}]}]
         if not all(app.updater.asset()):
             raise RuntimeError("Incorrect update package names")
-        app.games = [sgc.Game(1, "Próba ✓", "2026"), sgc.Game(2, "Beta", "2025")]
+        app.games = [sgc.Game(1, "Próba ✓", "2026"), sgc.Game(2, "Beta", "2025", kind="paid")]
         app.owned = {1}
         for lang in sorted(sgc.LANGS):
             app.cfg["language"] = lang
